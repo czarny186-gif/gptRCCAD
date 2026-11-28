@@ -272,8 +272,7 @@ def _host_axis(boundary):
         if outside.geomType() != 'CYLINDER':
             continue
         try:
-            surf = Geom_CylindricalSurface.DownCast_s(BRep_Tool.Surface_s(outside.wrapped))
-            ax = surf.Position().Axis()
+            ax = outside._geomAdaptor().Cylinder().Axis()
             return ((ax.Location().X(), ax.Location().Y(), ax.Location().Z()), (ax.Direction().X(), ax.Direction().Y(), ax.Direction().Z()))
         except Exception:
             continue
@@ -326,20 +325,18 @@ def _candidate(shape, start, kind):
     if not edges:
         return None
     tool = None
-    try:
-        tool = _solid_from([faces[i].copy() for i in sorted(region)] + [c.copy() for c in _caps(edges)])   # kopie: zszywanie nie może zmienić bryły
-        tool = kernel.valid(tool)
-        inside = _inside_host(shape, tool)
-        if inside is None or inside != (kind == 'add'):
-            tool = None         # wypukłość leży w bryle, wycięcie jest pustką poza nią - inaczej to nie ten rodzaj elementu
-    except kernel.CadError:
+    try:                        # najpierw dokładna metoda: usunięcie ścian elementu z bryły (sąsiednie ściany zasklepiają miejsce)
+        tool = _defeature(shape, region, kind)
+    except Exception:
         tool = None
-    if tool is None:            # granica nieplanarna (narożnik, krawędź, krzywe wycięcie): usuń ściany elementu z bryły
+    if tool is None:            # zapas: wieka na granicy elementu (płaskie albo na walcu)
         try:
-            tool = _defeature(shape, region, kind)
-        except Exception:
-            tool = None
-        if tool is None:
+            tool = _solid_from([faces[i].copy() for i in sorted(region)] + [c.copy() for c in _caps(edges)])   # kopie: zszywanie nie może zmienić bryły
+            tool = kernel.valid(tool)
+            inside = _inside_host(shape, tool)
+            if inside is None or inside != (kind == 'add'):
+                return None     # wypukłość leży w bryle, wycięcie jest pustką poza nią - inaczej to nie ten rodzaj elementu
+        except kernel.CadError:
             return None
     return dict(kind=kind, tool=tool, faces=sorted(region), volume=float(tool.Volume()), axis=_host_axis(edges))
 

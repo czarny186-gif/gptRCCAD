@@ -6132,6 +6132,24 @@ class StudioTests(unittest.TestCase):
         sph=[i for i,f in enumerate(cyl2.Faces()) if f.geomType()=='SPHERE'][0]
         host,out=self._circ_feature_case(cyl2,sph,'Z',3);self.assertGreater(host.shape.Volume()-out.Volume(),100)
 
+    # 0.5.70: wycięcie kołowym otworem na obrzeżu walca (plik użytkownika): dokładne narzędzie, oś walca ustawiona sama, wynik poprawny
+    def test_circular_pattern_of_edge_notch_on_cylinder_is_exact(self):
+        w=self.w;V=cq.Vector
+        cyl=cq.Solid.makeCylinder(20,30);notched=cyl.cut(cq.Solid.makeCylinder(2.8,40,V(-19.5,0,-5)))
+        cut_vol=cyl.Volume()-notched.Volume();self.assertGreater(cut_vol,100)
+        host=Body('Walec z karbem',notched).prepared();w.document.commit([host]);w.refresh()
+        w.set_mode('pattern');w.pat_filter.setCurrentIndex(3);w.pat_kind.setCurrentIndex(1)
+        face=[f for f in host.shape.Faces() if f.geomType()=='CYLINDER' and f.Area()<400][0]
+        with patch.object(w.view,'pick_face',return_value=(host.id,np.array(face.normalAt().toTuple()),np.array(face.Center().toTuple()))),\
+             patch.object(w.view,'face_at',return_value=(face,None)):
+            w.pick_pattern(10,10)
+        self.assertAlmostEqual(w.pat_feature['tool'].Volume(),cut_vol,delta=.5)           # narzędzie = dokładnie usunięta objętość
+        self.assertEqual(w.pat_axis.currentData(),'Z');self.assertAlmostEqual(abs(w.pat_pivot[0].value())+abs(w.pat_pivot[1].value()),0,3)
+        w.pat_ccount.setValue(6);w.pat_angle.setValue(360);w.update_pattern_preview();w.apply_pattern();self.wait();self.wait();w.set_mode(None)
+        self.assertEqual(len(w.document.bodies),1);out=w.document.bodies[0].shape
+        self.assertTrue(out.isValid());self.assertEqual(len(out.Solids()),1)
+        self.assertAlmostEqual(host.shape.Volume()-out.Volume(),5*cut_vol,delta=2)
+
     # 0.5.68: wentylacja i tekstury - podświetlenie jednej ściany, brak zbędnego przeliczania, Zastosuj z wyniku podglądu
     def test_vent_tex_hover_highlights_only_hovered_face(self):
         from rccad import vent_feature as VF

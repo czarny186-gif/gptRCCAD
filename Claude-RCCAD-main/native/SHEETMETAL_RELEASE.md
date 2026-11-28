@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.70 — Szyk elementów: dokładne narzędzie wycięcia (naprawa błędnych wycięć w walcu)
+
+- **Naprawa zgłoszona po 0.5.69:** wycięcie na obrzeżu walca (otwór kołowy ucinający brzeg) dawało w szyku kołowym złe wycięcia i niepoprawną bryłę. Przyczyna: wieko elementu zbudowane na powierzchni walca tworzyło narzędzie o złym kształcie (238 mm³ zamiast 357,5 mm³ w pliku zgłoszenia). Teraz narzędzie powstaje dokładnie: ściany elementu są usuwane z bryły, a narzędzie to różnica bryły przed i po (objętość zgodna z faktycznie usuniętą). Wieka na granicy służą już tylko jako zapas.
+- **Oś walca:** oś i środek obrotu ustawiają się na osi walca także dla takich wycięć (wcześniej wyznaczanie osi zawodziło po cichu).
+- **Sprawdzone:** plik z 0.5.69 - szyk 6 kopii daje dokładnie 5 nowych wycięć (usunięto 1787,6 mm³ = 5 x 357,5), jedna poprawna bryła; wcześniejsze bryły z pierwszego pliku (narożnik, krzywe i proste wycięcie) nadal działają.
+- **Ograniczenia (uczciwie):** kopie, które po obrocie wychodzą poza bryłę, są pomijane lub program zgłasza brak zmiany; oś obrotu dla elementów niebędących na walcu ustawia się ręcznie.
+
 # RCCAD Desktop 0.5.69 — Szyk elementów: narożniki, krzywe wycięcia i wycięcia w walcach
 
 - **Naprawa zgłoszona po 0.5.68 (plik z 4 bryłami):** wycięty narożnik prostopadłościanu, krzywe (powierzchnia swobodna) i proste wycięcie w walcu nie były rozpoznawane, bo ich granica nie leży w jednej płaszczyźnie ani na walcu. Teraz, gdy wieka nie da się zbudować, bryła elementu powstaje przez usunięcie ścian elementu z bryły (sąsiednie ściany zasklepiają miejsce) i odjęcie wyniku od bryły. Dzięki temu rozpoznawane są także narożniki, krawędzie i wycięcia o zakrzywionym dnie.
