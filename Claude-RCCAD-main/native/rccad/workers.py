@@ -55,6 +55,16 @@ def _init():
     global IN_WORKER
     IN_WORKER = True
     from . import kernel  # noqa: F401
+    parent = os.getppid()
+
+    def watch():                    # program główny zniknął (zamknięty lub zawieszony i ubity): proces liczący kończy się po cichu
+        import time
+        while True:
+            time.sleep(2)
+            if os.getppid() != parent:
+                os._exit(0)
+    import threading
+    threading.Thread(target=watch, name='rccad-parent-watch', daemon=True).start()
 
 
 def _ping():

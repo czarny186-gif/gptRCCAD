@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.72 — Okno błędu „'NoneType' object has no attribute 'write'" po zamknięciu programu
+
+- **Objaw:** po zamknięciu (albo awarii) programu pojawiały się okna „Unhandled exception in script” z błędem `'NoneType' object has no attribute 'write'` i `WinError 6`. To procesy liczące w tle: wersja okienkowa nie ma konsoli (stdout i stderr są puste), więc każdy komunikat procesu kończył się tym błędem i przesłaniał prawdziwy.
+- **Poprawka:** puste stdout i stderr są podmieniane na wyjście puste już na starcie (także w procesach liczących), a proces liczący sam się zamyka, gdy program główny zniknie (sprawdzanie co 2 s).
+- **Ograniczenia (uczciwie):** to usuwa okna błędów i zostawiające je procesy, ale nie jest przyczyną samej awarii programu głównego - ta, jeśli się powtórzy, zostanie opisana w crash.log (0.5.71).
+
 # RCCAD Desktop 0.5.71 — Stabilność: zapis w tle bez zawieszania, dziennik awarii
 
 - **Przyczyna zawieszeń i cichych zamknięć (najbardziej prawdopodobna):** zapis projektu w tle (autozapis i zapis po bezruchu) eksportował kształty razem z siatką trójkątów, czyli dokładnie tym, co okno w tym samym czasie buduje i zmienia. Zapis trzymał przy tym program zajęty (zmierzone w teście: okno stawało nawet na 2,5 s przy zapisie, po zmianie najwyżej 0,13 s), a równoczesny dostęp do tej samej siatki z dwóch wątków może zamknąć program bez komunikatu. Teraz zapis pomija siatkę (kształty zapisują się bez niej, szybciej i mniejszym plikiem; stare pliki otwierają się bez zmian, siatka i tak jest liczona przy otwarciu).

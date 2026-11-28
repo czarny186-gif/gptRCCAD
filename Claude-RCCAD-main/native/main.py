@@ -6,6 +6,14 @@ from pathlib import Path
 import sys
 import traceback
 
+# Wersja okienkowa (PyInstaller --windowed) nie ma konsoli: sys.stdout / sys.stderr są puste, a procesy pomocnicze (multiprocessing)
+# i biblioteki piszące na nie kończą się wtedy błędem „'NoneType' object has no attribute 'write'", który przesłania prawdziwy.
+for _name in ('stdout', 'stderr'):
+    if getattr(sys, _name) is None:
+        setattr(sys, _name, open(os.devnull, 'w', encoding='utf-8'))
+    if getattr(sys, '__' + _name + '__', None) is None:
+        setattr(sys, '__' + _name + '__', getattr(sys, _name))
+
 
 def main():
     parser=argparse.ArgumentParser(description='RCCAD Desktop')
