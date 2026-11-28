@@ -665,7 +665,7 @@ class DocumentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'a.rccadx';d=Document();d.save(path);before=path.read_bytes()
             d.commit([Body('A',k.box(10,10,10)).prepared()])
-            with patch('rccad.document.cq.exporters.export',side_effect=OSError('disk full')):
+            with patch('rccad.kernel._brep_bytes',side_effect=OSError('disk full')):
                 with self.assertRaises(OSError):d.save(path)
             self.assertEqual(path.read_bytes(),before)
             self.assertTrue(d.dirty)
