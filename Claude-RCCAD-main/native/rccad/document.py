@@ -778,9 +778,10 @@ class Document:
         hit = self._brep_cache.get(id(shape))
         if hit is not None and hit[0] is shape:
             return hit[1]
-        cq.exporters.export(shape, str(scratch), exportType="BREP")
-        data = scratch.read_bytes()
-        scratch.unlink()
+        # BREP bez siatki trójkątów: zapis działa w tle, a okno w tym czasie buduje i zmienia siatkę tych samych kształtów - zapis
+        # z siatką (domyślny eksport cadquery) blokował okno nawet na kilka sekund i mógł zakończyć program bez komunikatu
+        from . import kernel
+        data = kernel._brep_bytes(shape)
         if len(self._brep_cache) > 3000:
             self._brep_cache.clear()
         self._brep_cache[id(shape)] = (shape, data)

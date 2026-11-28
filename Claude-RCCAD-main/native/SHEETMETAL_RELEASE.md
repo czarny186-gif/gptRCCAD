@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.71 — Stabilność: zapis w tle bez zawieszania, dziennik awarii
+
+- **Przyczyna zawieszeń i cichych zamknięć (najbardziej prawdopodobna):** zapis projektu w tle (autozapis i zapis po bezruchu) eksportował kształty razem z siatką trójkątów, czyli dokładnie tym, co okno w tym samym czasie buduje i zmienia. Zapis trzymał przy tym program zajęty (zmierzone w teście: okno stawało nawet na 2,5 s przy zapisie, po zmianie najwyżej 0,13 s), a równoczesny dostęp do tej samej siatki z dwóch wątków może zamknąć program bez komunikatu. Teraz zapis pomija siatkę (kształty zapisują się bez niej, szybciej i mniejszym plikiem; stare pliki otwierają się bez zmian, siatka i tak jest liczona przy otwarciu).
+- **Dziennik awarii:** program zapisuje ślad awarii natywnej i błędów w wątkach do pliku crash.log (folder %LOCALAPPDATA%\RCCAD). Gdy okno nie reaguje dłużej niż 8 s, do tego pliku trafiają stosy wszystkich wątków (raz na minutę) - dzięki temu kolejne zawieszenie da się zdiagnozować.
+- **Ograniczenia (uczciwie):** nie udało mi się odtworzyć samego zamknięcia programu w teście - poprawka usuwa wykrytą, realną przyczynę zawieszeń i najbardziej prawdopodobną przyczynę zamknięć. Jeśli zamknięcia będą się zdarzać nadal, plik crash.log wskaże przyczynę (prześlij go).
+
 # RCCAD Desktop 0.5.70 — Szyk elementów: dokładne narzędzie wycięcia (naprawa błędnych wycięć w walcu)
 
 - **Naprawa zgłoszona po 0.5.69:** wycięcie na obrzeżu walca (otwór kołowy ucinający brzeg) dawało w szyku kołowym złe wycięcia i niepoprawną bryłę. Przyczyna: wieko elementu zbudowane na powierzchni walca tworzyło narzędzie o złym kształcie (238 mm³ zamiast 357,5 mm³ w pliku zgłoszenia). Teraz narzędzie powstaje dokładnie: ściany elementu są usuwane z bryły, a narzędzie to różnica bryły przed i po (objętość zgodna z faktycznie usuniętą). Wieka na granicy służą już tylko jako zapas.

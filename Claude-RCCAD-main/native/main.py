@@ -50,6 +50,30 @@ def main():
         except OSError:pass
         QMessageBox.critical(None,'RCCAD — błąd',f'Wystąpił błąd: {value}\n\nDotychczasowy zapis projektu nie został nadpisany.\nSzczegóły: {cache / "error.log"}')
     sys.excepthook=exception_hook
+    try:
+        import faulthandler, threading, time as _time
+        crash_file=open(cache/'crash.log','a',buffering=1,encoding='utf-8')      # awaria natywna (np. OCC) zostawia ślad zamiast cichego zamknięcia
+        crash_file.write(f"\n=== start {_time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+        faulthandler.enable(crash_file,all_threads=True)
+        def thread_hook(args):
+            crash_file.write(''.join(traceback.format_exception(args.exc_type,args.exc_value,args.exc_traceback))+'\n')
+        threading.excepthook=thread_hook
+        from PySide6.QtCore import QTimer
+        beat=[_time.monotonic()]
+        heart=QTimer();heart.setInterval(250);heart.timeout.connect(lambda:beat.__setitem__(0,_time.monotonic()));heart.start()
+        def watchdog():                      # okno nie reaguje >8 s: zapisz stosy wszystkich wątków (do diagnozy zawieszeń)
+            reported=0.0
+            while True:
+                _time.sleep(2)
+                gap=_time.monotonic()-beat[0]
+                if gap>8 and _time.monotonic()-reported>60:
+                    reported=_time.monotonic()
+                    crash_file.write(f"\n--- brak reakcji okna od {gap:.0f} s ({_time.strftime('%H:%M:%S')}) ---\n")
+                    faulthandler.dump_traceback(crash_file,all_threads=True)
+        threading.Thread(target=watchdog,daemon=True).start()
+        app._rccad_heart=heart
+    except Exception:
+        pass
     def build():
         if args.classic:
             from rccad.window import MainWindow
