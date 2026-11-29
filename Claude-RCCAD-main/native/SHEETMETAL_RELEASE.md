@@ -1,3 +1,11 @@
+# RCCAD Desktop 0.5.76 — Wyrównane ściany stają się jedną ścianą (naprawa mikro-stopni po połączeniu)
+
+- **Objaw (plik e8678f5f):** po wyrównaniu dwóch powierzchni na jednej ściance i połączeniu brył ściany leżały na „prawie” tej samej wysokości (różnica 0,0002-0,0004 mm), więc model był jedną bryłą, ale ściany pozostawały osobne, rozdzielone ledwie widocznym stopniem - widoczne szwy zamiast jednej płaszczyzny. Zwykłe „czyszczenie” ich nie scalało, bo stopień zawierał wąską ściankę między nimi.
+- **Poprawka:** po każdym połączeniu (dodawanie, wyciąganie z dodaniem, Operacja na bryłach - suma) program wykrywa płaskie ściany o tej samej normalnej, przesunięte o mniej niż 0,001 mm i stykające się, i ścina wystającą do poziomu sąsiedniej. Obie stają się jedną ścianą. W pliku zgłoszenia: 83 → 75 ścian, 0 mikroscian, bryła poprawna, jedna bryła, objętość zmienia się o 0,36 mm³ z 20629 (0,002%).
+- **Zabezpieczenia:** poprawka jest odrzucana (zostaje wynik bez niej), gdy wynik byłby wadliwy, zmieniłby liczbę brył albo objętość o więcej niż 0,01%. Prawdziwe stopnie (od 0,001 mm w górę) nie są ruszane.
+- **Wyciąganie i wycinanie na tym modelu:** 25 cykli wyciągnięcia (podgląd, zmiany wartości, zatwierdzenie, cofnięcie) oraz 80 losowych operacji suma/różnica na bryle z pliku - bez awarii, bez wadliwych wyników, żadna nie trwała dłużej niż 3 s. Awarii z Windows nie udało się odtworzyć na Linuksie (patrz 0.5.74).
+- **Ograniczenia (uczciwie):** poprawka działa przy nowych połączeniach. Istniejący plik, w którym stopień już powstał, trzeba połączyć ponownie (cofnięcie i ponowne połączenie), bo nie ma osobnej komendy naprawy. Stopnie powstałe inaczej niż przez połączenie (np. samo wyciągnięcie do wysokości) nie są naprawiane.
+
 # RCCAD Desktop 0.5.75 — Faza prostych krawędzi: koniec z „bardzo długą fazą”, która niszczyła projekt
 
 - **Naprawa (plik z zamkami kluczowymi):** gdy zwykła faza OpenCascade nie udawała się na prostych krawędziach (np. faza 1 mm na prostych bokach zamka w płaszczyźnie z=2 mm), program używał zapasowej metody - klina - który wycinał rowek na całej długości obu sąsiednich ścian, a nie tylko wzdłuż krawędzi. W pliku zgłoszenia usuwał 84,4 mm³ zamiast ok. 7,7 mm³. Teraz klin biegnie tylko wzdłuż wskazanej krawędzi (7,67 mm³ w tym samym przypadku).

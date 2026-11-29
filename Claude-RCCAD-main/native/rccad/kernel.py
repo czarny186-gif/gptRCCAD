@@ -715,6 +715,63 @@ def extrude(wire, plane, distance, symmetric=False):
     return valid(cq.Solid.extrudeLinear(base, [], normal))
 
 
+def _step_pairs(shape, tol):
+    """Pary płaskich ścian o tej samej normalnej, przesuniętych o 0 < d < tol i stykających się (mikro-stopień)."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    groups = {}
+    for i, f in enumerate(shape.Faces()):
+        if f.geomType() != "PLANE":
+            continue
+        n = np.array(f.normalAt().toTuple(), dtype=float)
+        c = np.array(f.Center().toTuple(), dtype=float)
+        groups.setdefault(tuple(np.round(n, 3) + 0.0), []).append((i, f, n, float(c @ n), c))
+    out = []
+    for items in groups.values():
+        items.sort(key=lambda t: t[3])
+        for a in range(len(items)):
+            for b in range(a + 1, len(items)):
+                if items[b][3] - items[a][3] >= tol:
+                    break
+                (i, f, n, da, _), (j, g, nb, db, _) = items[a], items[b]
+                if float(n @ nb) < 1 - 1e-9 or db - da < 1e-7:
+                    continue
+                ext = BRepExtrema_DistShapeShape(f.wrapped, g.wrapped)
+                ext.Perform()
+                if ext.IsDone() and ext.Value() < tol * 20:
+                    out.append((j, i, db - da, n))          # j wystaje nad i o d wzdłuż n
+    return out
+
+
+def heal_steps(shape, tol=1e-3):
+    """Scala ściany, które po wyrównaniu / połączeniu różnią się o ułamek mikrometra (mikro-stopień z wąską ścianką):
+    wystająca ściana jest ścinana do poziomu sąsiedniej, więc obie stają się jedną ścianą. Gdy wynik byłby wadliwy
+    albo zmieniłby bryłę więcej niż o ślad, zostaje kształt wejściowy."""
+    try:
+        if is_triangle_mesh(shape) or not shape.Solids():
+            return shape
+        solids = len(shape.Solids())
+        volume = shape.Volume()
+        current = shape
+        for _ in range(12):
+            pairs = _step_pairs(current, tol)
+            if not pairs:
+                break
+            j, i, d, n = pairs[0]
+            faces = current.Faces()
+            ln = cq.Vector(*n)
+            base = faces[j].moved(cq.Location(-ln * d))
+            tool = cq.Solid.extrudeLinear(cq.Face.makeFromWires(base.outerWire(), list(base.innerWires())), ln * (d + 0.05))
+            result = current.cut(tool).clean()
+            if not result.isValid() or len(result.Solids()) != solids or len(result.Faces()) >= len(current.Faces()) + 2:
+                break
+            current = result
+        if current is shape or abs(current.Volume() - volume) > 1e-4 * max(volume, 1.0):
+            return shape
+        return current
+    except Exception:
+        return shape
+
+
 def boolean(operation, base, tools):
     if not tools:
         raise CadError("Wybierz co najmniej dwie bryły w drzewie modelu.")
@@ -728,7 +785,8 @@ def boolean(operation, base, tools):
             result = base.intersect(*tools)
         else:
             raise CadError("Nieznana operacja na bryłach.")
-        return valid(result.clean())
+        result = valid(result.clean())
+        return heal_steps(result) if operation == "union" else result
     except CadError:
         raise
     except Exception as exc:

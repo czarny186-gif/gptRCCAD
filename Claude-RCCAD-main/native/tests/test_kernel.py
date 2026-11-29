@@ -776,3 +776,27 @@ class ChamferCutTests(unittest.TestCase):
         out=k.chamfer_cut(plate,[rim],1.0)
         self.assertTrue(out.isValid());self.assertEqual(len(out.Solids()),1)
         self.assertAlmostEqual(plate.Volume()-out.Volume(),8*1*1/2,delta=.5)                     # 4 mm³, nie kilkadziesiąt (cała długość płyty)
+
+
+class HealStepsTests(unittest.TestCase):
+    def _two_blocks(self, dz):
+        import cadquery as cq
+        a = cq.Workplane('XY').box(20, 20, 10, centered=False).val()
+        b = cq.Workplane('XY').box(20, 20, 10 + dz, centered=False).val().moved(cq.Location(cq.Vector(20, 0, 0)))
+        return a, b
+
+    def test_union_of_faces_offset_by_fraction_of_micrometre_gives_one_face(self):
+        """Dwie ściany na prawie tej samej wysokości (różnica 0,0003 mm) po połączeniu stają się jedną ścianą."""
+        for dz in (0.0003, -0.0003):
+            a, b = self._two_blocks(dz)
+            out = k.boolean('union', a, [b])
+            tops = [f for f in out.Faces() if f.geomType() == 'PLANE' and abs(f.normalAt().z - 1) < 1e-9]
+            self.assertEqual(len(tops), 1, dz)
+            self.assertTrue(out.isValid());self.assertEqual(len(out.Solids()), 1)
+            self.assertAlmostEqual(out.Volume(), 20 * 20 * 20 + 400 * dz, delta=0.2)
+
+    def test_real_step_is_left_alone(self):
+        a, b = self._two_blocks(0.5)
+        out = k.boolean('union', a, [b])
+        self.assertEqual(len([f for f in out.Faces() if abs(f.normalAt().z - 1) < 1e-9]), 2)
+        self.assertAlmostEqual(out.Volume(), 400 * 10 + 400 * 10.5, places=3)
