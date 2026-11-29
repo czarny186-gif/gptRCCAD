@@ -751,3 +751,16 @@ class SheetJoinTests(unittest.TestCase):
         plain = k.boolean('union', shape, parts)
         self.assertLess(glued.cut(plain).Volume() + plain.cut(glued).Volume(), 1e-6)
         self.assertEqual(len(glued.Solids()), 1)
+
+
+class ActivityLogTests(unittest.TestCase):
+    def test_activity_log_records_and_rotates(self):
+        import tempfile
+        from rccad import activity
+        with tempfile.TemporaryDirectory() as d:
+            activity.start(d);activity.note('zadanie start: test')
+            text=(Path(d)/'activity.log').read_text(encoding='utf-8')
+            self.assertIn('=== start ===',text);self.assertIn('zadanie start: test',text)
+            activity._file.close();(Path(d)/'activity.log').write_text('x'*(activity._LIMIT+10))
+            activity.start(d);self.assertTrue((Path(d)/'activity.old').exists())     # duży dziennik jest odkładany, nowy zaczyna się od zera
+            activity._file.close();activity._file=None;activity.note('nic się nie dzieje bez pliku')

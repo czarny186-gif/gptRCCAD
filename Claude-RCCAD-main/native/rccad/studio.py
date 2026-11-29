@@ -2105,6 +2105,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.hint('Zaokrąglenie narożników: wskaż płaszczyznę szkicu (albo najpierw zaznacz kształt szkicu).')
 
     def set_mode(self, mode):
+        from . import activity
+        activity.note(f'tryb: {mode}')
         """Przełącza narzędzie; None = zwykłe zaznaczanie."""
         if self.busy:
             return

@@ -87,10 +87,13 @@ class Work(QRunnable):
         if self.job is not None:
             self.job.state = 'running'
         start = time.perf_counter()
+        from . import activity
+        activity.note(f'zadanie start: {self.label} ({getattr(self.function, "__qualname__", "?")})')
         try:
             try:
                 value = self.function()
             finally:
+                activity.note(f'zadanie koniec: {self.label} {round((time.perf_counter() - start) * 1000)} ms')
                 self.elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
                 if self.job is not None:
                     self.job.duration_ms = self.elapsed_ms

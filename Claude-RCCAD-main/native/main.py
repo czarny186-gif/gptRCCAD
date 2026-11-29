@@ -63,16 +63,20 @@ def main():
         crash_file=open(cache/'crash.log','a',buffering=1,encoding='utf-8')      # awaria natywna (np. OCC) zostawia ślad zamiast cichego zamknięcia
         crash_file.write(f"\n=== start {_time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
         faulthandler.enable(crash_file,all_threads=True)
+        from rccad import activity
+        activity.start(str(cache))
         def thread_hook(args):
             crash_file.write(''.join(traceback.format_exception(args.exc_type,args.exc_value,args.exc_traceback))+'\n')
         threading.excepthook=thread_hook
         from PySide6.QtCore import QTimer
-        beat=[_time.monotonic()]
-        heart=QTimer();heart.setInterval(250);heart.timeout.connect(lambda:beat.__setitem__(0,_time.monotonic()));heart.start()
+        beat=[None]          # uzbrajane po starcie okna: budowa okna przy uruchomieniu to nie zawieszenie
+        heart=QTimer();heart.setInterval(250);heart.timeout.connect(lambda:beat.__setitem__(0,_time.monotonic()) if beat[0] is not None else None);heart.start()
         def watchdog():                      # okno nie reaguje >8 s: zapisz stosy wszystkich wątków (do diagnozy zawieszeń)
             reported=0.0
             while True:
                 _time.sleep(2)
+                if beat[0] is None:
+                    continue
                 gap=_time.monotonic()-beat[0]
                 if gap>8 and _time.monotonic()-reported>60:
                     reported=_time.monotonic()
@@ -107,6 +111,10 @@ def main():
     try:
         from rccad.fileassoc import register
         register()          # Windows: pliki .rccadx otwierają się w RCCAD dwuklikiem (dla bieżącego użytkownika)
+    except Exception:
+        pass
+    try:
+        beat[0]=_time.monotonic()
     except Exception:
         pass
     return app.exec()

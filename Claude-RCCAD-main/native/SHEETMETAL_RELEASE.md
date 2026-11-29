@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.73 — Diagnostyka awarii: ślad czynności, strażnik bez fałszywych alarmów
+
+- **Z crash.log użytkownika (0.5.72):** o 11:10 nastąpiła awaria sterty pamięci (kod Windows 0xc0000374) w wątku głównym. Pozostałe wątki były bezczynne lub czekały (zapis w tle i przeliczanie historii nie liczyły w tym momencie), więc z samego śladu nie da się wskazać sprawcy - uszkodzenie sterty ujawnia się dopiero później niż powstaje.
+- **Ślad czynności (activity.log):** program zapisuje w %LOCALAPPDATA%\RCCAD\activity.log, jakie zadania w tle i tryby pracy były uruchamiane (z godziną, czasem trwania i wątkiem). Po awarii razem z crash.log pokaże, co działo się tuż przed nią. Plik sam się obcina (po ok. 300 KB poprzedni trafia do activity.old).
+- **Strażnik zawieszeń:** nie zgłasza już „braku reakcji” podczas uruchamiania programu (budowa okna trwa u użytkownika ponad 9 s, to nie zawieszenie); działa dopiero od chwili, gdy okno jest gotowe.
+- **Ograniczenia (uczciwie):** to poprawka diagnostyczna - przyczyna awarii sterty nie jest jeszcze usunięta. Uruchamianie programu (budowa wszystkich paneli) nadal trwa kilka sekund.
+
 # RCCAD Desktop 0.5.72 — Okno błędu „'NoneType' object has no attribute 'write'" po zamknięciu programu
 
 - **Objaw:** po zamknięciu (albo awarii) programu pojawiały się okna „Unhandled exception in script” z błędem `'NoneType' object has no attribute 'write'` i `WinError 6`. To procesy liczące w tle: wersja okienkowa nie ma konsoli (stdout i stderr są puste), więc każdy komunikat procesu kończył się tym błędem i przesłaniał prawdziwy.
