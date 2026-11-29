@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.75 — Faza prostych krawędzi: koniec z „bardzo długą fazą”, która niszczyła projekt
+
+- **Naprawa (plik z zamkami kluczowymi):** gdy zwykła faza OpenCascade nie udawała się na prostych krawędziach (np. faza 1 mm na prostych bokach zamka w płaszczyźnie z=2 mm), program używał zapasowej metody - klina - który wycinał rowek na całej długości obu sąsiednich ścian, a nie tylko wzdłuż krawędzi. W pliku zgłoszenia usuwał 84,4 mm³ zamiast ok. 7,7 mm³. Teraz klin biegnie tylko wzdłuż wskazanej krawędzi (7,67 mm³ w tym samym przypadku).
+- **Kontrola wyniku:** faza klinem sprawdza, ile materiału faktycznie usunęła: gdy to więcej niż 1,5 raza oczekiwanej objętości (albo zmienia się liczba brył), operacja jest odrzucana z komunikatem „Faza … nie mieści się przy tych krawędziach”, a bryła zostaje bez zmian.
+- **Zaokrąglenia:** sprawdzone na tych samych zamkach - wszystkie wyniki są poprawną bryłą albo są odrzucane z komunikatem (zaokrąglenia mają już kontrolę promienia, objętości i poprawności).
+- **Ograniczenia (uczciwie):** zamki w płaszczyźnie z=0 w tym pliku mają krawędzie o długości 0 i drobne ściany (artefakt samego modelu z biblioteki). Zaokrąglenie ich okrągłych krawędzi oraz faza/zaokrąglenie wszystkich krawędzi naraz są tam odrzucane - program zostawia bryłę bez zmian i pokazuje komunikat zamiast psuć model. Faza lub zaokrąglenie samych prostych krawędzi tych zamków działa. Klin kończy się płasko na końcach krawędzi (nie prowadzi fazy dalej po łukach).
+
 # RCCAD Desktop 0.5.74 — Tryb bezpieczny (bez wielowątkowości silnika geometrii) do wykrycia awarii pamięci
 
 - **Kontekst:** crash.log użytkownika (0.5.72) pokazuje awarię sterty pamięci (0xc0000374) w wątku głównym; użytkownik zgłasza, że program zamyka się podczas operacji wyciągania. Na Linuksie 250 powtórzeń wyciągania z podglądem, zatwierdzaniem i cofaniem przeszło bez awarii, więc tej awarii nie udało się odtworzyć poza Windows.

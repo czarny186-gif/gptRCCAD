@@ -1171,6 +1171,7 @@ def chamfer_cut(shape, indices, size):
     ancestors = TopTools_IndexedDataMapOfShapeListOfShape()
     TopExp.MapShapesAndAncestors_s(shape.wrapped, TopAbs_EDGE, TopAbs_FACE, ancestors)
     tools = []
+    expected = 0.0
     for i in indices:
         edge = edges[i]
         if edge.geomType() != 'LINE':
@@ -1192,11 +1193,8 @@ def chamfer_cut(shape, indices, size):
             if face.distance(cq.Vertex.makeVertex(*(mid + t * min(size * .5, 1e-2)))) > 1e-5:
                 t = -t
             sides.append(t)
-        lo, hi = 0.0, float(np.linalg.norm(b - a))
-        for face in faces:        # klin na całej długości obu ścian wzdłuż krawędzi
-            for v in face.Vertices():
-                q = float((np.array(v.toTuple(), float) - a) @ d)
-                lo, hi = min(lo, q), max(hi, q)
+        lo, hi = 0.0, float(np.linalg.norm(b - a))          # klin tylko wzdłuż samej krawędzi (nie wzdłuż całych ścian)
+        expected += hi * size * size / 2
         start = a + d * (lo - 1e-3)
         length = hi - lo + 2e-3
         outside = -(sides[0] + sides[1])
@@ -1209,7 +1207,12 @@ def chamfer_cut(shape, indices, size):
     result = shape
     for tool in tools:
         result = result.cut(tool)
-    return valid(result.clean() if hasattr(result, 'clean') else result)
+    result = valid(result.clean() if hasattr(result, 'clean') else result)
+    removed = shape.Volume() - result.Volume()
+    if not 0 < removed <= 1.5 * expected + 1e-6 or len(result.Solids()) != max(1, len(shape.Solids())):
+        # klin usunął coś innego niż faza wzdłuż krawędzi (np. obciął sąsiednie elementy): zostaje poprzednia bryła
+        raise CadError(f'Faza {size:g} mm nie mieści się przy tych krawędziach (usunęłaby {removed:.1f} mm³ zamiast ok. {expected:.1f} mm³). Zmniejsz wartość.')
+    return result
 
 
 def _face_point(face):

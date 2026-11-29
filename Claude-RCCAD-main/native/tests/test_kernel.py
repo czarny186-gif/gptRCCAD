@@ -764,3 +764,15 @@ class ActivityLogTests(unittest.TestCase):
             activity._file.close();(Path(d)/'activity.log').write_text('x'*(activity._LIMIT+10))
             activity.start(d);self.assertTrue((Path(d)/'activity.old').exists())     # duży dziennik jest odkładany, nowy zaczyna się od zera
             activity._file.close();activity._file=None;activity.note('nic się nie dzieje bez pliku')
+
+
+class ChamferCutTests(unittest.TestCase):
+    def test_wedge_chamfer_stays_on_the_edge_and_does_not_run_along_whole_faces(self):
+        """Faza klinem (zapas, gdy zwykła faza się nie udaje) wycina klin tylko wzdłuż wskazanej krawędzi - nie wzdłuż całych ścian."""
+        import cadquery as cq
+        plate=cq.Workplane('XY').box(60,40,6).faces('>Z').workplane().rect(8,8).cutBlind(-3).val()           # mały kieszeń w dużej płycie
+        edges=plate.Edges()
+        rim=[i for i,e in enumerate(edges) if e.geomType()=='LINE' and abs(e.Length()-8)<1e-6 and abs(e.Center().z-3)<1e-6][0]
+        out=k.chamfer_cut(plate,[rim],1.0)
+        self.assertTrue(out.isValid());self.assertEqual(len(out.Solids()),1)
+        self.assertAlmostEqual(plate.Volume()-out.Volume(),8*1*1/2,delta=.5)                     # 4 mm³, nie kilkadziesiąt (cała długość płyty)
