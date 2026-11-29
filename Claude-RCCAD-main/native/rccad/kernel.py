@@ -1068,20 +1068,50 @@ def _contours(mk, emap):
     return out
 
 
+TINY_EDGE = 0.05          # mm: krawędź krótsza niż to jest artefaktem (np. łącznik dwóch łuków w otworze gruszkowym)
+
+
+def with_tiny_wires(shape, indices):
+    """Zaznaczenie rozszerzone o resztę konturu ściany, gdy zawiera on mikro-krawędzie (< TINY_EDGE): kontur otworu gruszkowego
+    (dwa łuki połączone prostymi 0,01 mm) nie da się sfazować kawałkami - OpenCascade wymaga całego konturu naraz."""
+    try:
+        edges = shape.Edges()
+        ids = set(indices)
+        if not ids or any(i < 0 or i >= len(edges) for i in ids):
+            return sorted(ids)
+        emap = edge_index_map(shape)
+        tiny = {i for i, e in enumerate(edges) if e.Length() < TINY_EDGE}
+        if not tiny:
+            return sorted(ids)
+        extra = set()
+        for face in shape.Faces():
+            if face.geomType() != "PLANE" or face.Area() < 1.0:
+                continue
+            for wire in [face.outerWire(), *face.innerWires()]:
+                members = [emap.FindIndex(e.wrapped) - 1 for e in wire.Edges()]
+                members = [m for m in members if m >= 0]
+                if len(members) >= 3 and ids & set(members) and tiny & set(members):
+                    extra |= set(members)
+        return sorted(ids | extra)
+    except Exception:
+        return sorted(set(indices))
+
+
 def blend_scope(shape, indices, kind='fillet'):
     """Pełny zakres operacji przed jej wykonaniem: (wszystkie krawędzie, dołączone automatycznie). OpenCascade przedłuża
     zaokrąglenie / fazę na krawędzie połączone stycznie - użytkownik musi to zobaczyć przed zatwierdzeniem."""
     edges = shape.Edges()
-    ids = sorted(set(indices))
-    if not ids or any(i < 0 or i >= len(edges) for i in ids):
+    given = sorted(set(indices))
+    if not given or any(i < 0 or i >= len(edges) for i in given):
         return set(), set()
+    ids = with_tiny_wires(shape, given)
     try:
         mk = _blend_maker(shape, [edges[i] for i in ids], 1.0, kind)
         scope = {i for c in _contours(mk, edge_index_map(shape)) for i in c if i >= 0}
     except Exception:
-        return set(ids), set()
+        return set(ids), set(ids) - set(given)
     scope |= set(ids)
-    return scope, scope - set(ids)
+    return scope, scope - set(given)
 
 
 class BlendError(CadError):
@@ -1183,6 +1213,7 @@ def blend_full(shape, indices, size, kind='fillet'):
     ids = sorted(set(indices))
     if not ids or any(i < 0 or i >= len(edges) for i in ids):
         raise CadError("Zaznacz krawędzie bryły. Shift + klik dodaje kolejne.")
+    ids = with_tiny_wires(shape, ids)
     selected = [edges[i] for i in ids]
     emap = edge_index_map(shape)
     try:
@@ -1212,7 +1243,7 @@ def blend(shape, indices, size, kind="fillet"):
     except CadError as exc:
         if kind != "fillet":
             try:          # faza krawędzi, której końce schodzą się z zaokrągleniami: ścięcie klinem wzdłuż krawędzi
-                return chamfer_cut(shape, sorted(set(indices)), size)
+                return chamfer_cut(shape, with_tiny_wires(shape, indices), size)
             except Exception:
                 pass
         raise exc

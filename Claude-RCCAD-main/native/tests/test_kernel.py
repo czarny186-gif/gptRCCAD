@@ -815,3 +815,29 @@ class BackgroundMeshingTests(unittest.TestCase):
         self.assertTrue(all(BRep_Tool.Triangulation_s(f.wrapped, __import__('OCP.TopLoc', fromlist=['TopLoc_Location']).TopLoc_Location()) is None for f in shape.Faces()))
         main = k.display_mesh(shape)
         self.assertEqual(len(main.triangles), len(out[0].triangles))
+
+
+class TinyEdgeContourTests(unittest.TestCase):
+    def _plate(self):
+        import cadquery as cq
+        hole = cq.Workplane('XY').circle(3).extrude(10).union(cq.Workplane('XY').center(3, 0).rect(2, 0.01).extrude(10))
+        return cq.Workplane('XY').box(40, 30, 4, centered=(True, True, False)).cut(hole).val()
+
+    def test_selecting_one_edge_of_contour_with_tiny_edge_takes_the_whole_contour(self):
+        """Otwór z mikro-krawędzią (jak otwór gruszkowy z łącznikiem 0,01 mm) - zaznaczenie jednego łuku obejmuje cały kontur."""
+        plate = self._plate()
+        edges = plate.Edges()
+        top = [i for i, e in enumerate(edges) if abs(e.Center().z - 4) < 1e-6 and e.geomType() == 'CIRCLE' and e.Length() > 5]
+        self.assertTrue(top)
+        full = k.with_tiny_wires(plate, [top[0]])
+        self.assertGreater(len(full), 1)
+        self.assertTrue(any(edges[i].Length() < k.TINY_EDGE for i in full))
+        scope, added = k.blend_scope(plate, [top[0]], 'chamfer')
+        self.assertEqual(scope, set(full));self.assertEqual(added, set(full) - {top[0]})
+
+    def test_ordinary_selection_is_not_expanded(self):
+        import cadquery as cq
+        box = cq.Workplane('XY').box(20, 20, 5).faces('>Z').workplane().hole(6).val()
+        edges = box.Edges()
+        i = [n for n, e in enumerate(edges) if e.geomType() == 'CIRCLE'][0]
+        self.assertEqual(k.with_tiny_wires(box, [i]), [i])

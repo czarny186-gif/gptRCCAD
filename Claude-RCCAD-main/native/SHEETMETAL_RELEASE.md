@@ -1,3 +1,12 @@
+# RCCAD Desktop 0.5.79 — Faza i zaokrąglenie otworów gruszkowych: cały kontur naraz
+
+- **Objaw (plik c357c9d3):** otworów gruszkowych (dwa łuki o różnych promieniach) nie dało się sfazować, zaznaczając krawędzie po kolei: po zaznaczeniu kilku krawędzi pojawiał się błąd „Wynik nie jest poprawną bryłą B-Rep" albo „Ten promień / faza nie mieści się w geometrii".
+- **Przyczyna:** kontur takiego otworu w modelu zawiera dwie mikro-krawędzie (proste po 0,01 mm) łączące łuki. OpenCascade potrafi sfazować taki kontur tylko w całości; częściowe zaznaczenie (np. same łuki bez łączników) daje wadliwy wynik. Zaznaczenie całego konturu naraz działało.
+- **Poprawka:** gdy zaznaczona krawędź leży na konturze ściany płaskiej z mikro-krawędzią (krótszą niż 0,05 mm), zaznaczenie rozszerza się automatycznie na cały kontur - w podglądzie, w fazie, w zaokrągleniu i w zapasowej fazie klinem. Krawędzie dołączone automatycznie są pokazane tak samo jak krawędzie styczne. Zwykłe otwory i kontury bez mikro-krawędzi działają jak dotąd.
+- **Sprawdzone:** zaznaczanie po kolei wszystkich sześciu krawędzi obu rodzajów otworów gruszkowych z pliku, faza i zaokrąglenie 0,3 mm i 1 mm - wszystkie kroki poprawne (wcześniej błąd po 4-5 krawędziach).
+- **Eksport STEP:** model z pliku (także po fazie) zapisuje się do STEP bez błędu, po ponownym wczytaniu jest poprawną bryłą z tą samą objętością i bez uszkodzeń tolerancji. Jakiego błędu dostajesz po eksporcie, nie udało mi się odtworzyć - proszę o jego treść (zrzut ekranu albo komunikat programu, który otwiera STEP).
+- **Ograniczenia (uczciwie):** mikro-krawędzie 0,01 mm zostają w modelu (to geometria z biblioteki); mogą przeszkadzać innym programom CAD przy wczytywaniu STEP.
+
 # RCCAD Desktop 0.5.78 — Awaria sterty pamięci podczas wyciągania: siatki w tle liczone na kopii kształtu
 
 - **Z activity.log i crash.log użytkownika:** wszystkie pięć awarii (kod 0xc0000374) wypadło w trybie wyciągania, kilkadziesiąt sekund po starcie wątku „Zadanie w tle (_warm_history)" (wstępne liczenie siatek całej historii, gdy nic nie robisz); ten wątek był obecny w każdym zrzucie.
