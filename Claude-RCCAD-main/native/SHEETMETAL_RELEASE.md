@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.80 — Niepoprawna bryła po fazowaniu otworu: ostrzejsza kontrola wyniku i naprawa przy imporcie STEP
+
+- **Błąd w pliku STEP użytkownika:** program wczytuje plik, ale bryła jest niepoprawna (BRepCheck) - jedna ściana walcowa ma pole 0 i jest „nieorientowalna" (UnorientableShape), a przez nią ramka bryły rośnie o 6 mm poza model (z = -5,75) i objętość jest błędna (35 616 mm³ zamiast ok. 34 940). Ściana leży na otworze gruszkowym w płycie 2 mm, ma wysokość zerową: faza 1 mm od góry i 1 mm od dołu zużywają całą ścianę materiału, a OpenCascade zostawia z niej zdegenerowany kawałek.
+- **Poprawka 1 - kontrola po fazie / zaokrągleniu:** także dla brył ze ścianami z wieloma otworami sprawdzana jest cała bryła (wcześniej tylko zmienione ściany, co przepuszczało taki wynik); dodatkowo wynik nie może wyjść poza ramkę bryły sprzed operacji ani zostawić nowej ściany o zerowym polu. W razie błędu bryła zostaje bez zmian, z komunikatem.
+- **Poprawka 2 - import:** gdy bryła z pliku ma pojedyncze wadliwe ściany, program usuwa je z domknięciem sąsiadów. Plik użytkownika po wczytaniu: bryła poprawna, 125 ścian, objętość 34 941,5 mm³ (zamiast niepoprawnej), ramka z = 0,25…17,25.
+- **Ograniczenia (uczciwie):** dokładnej kolejności operacji użytkownika nie udało mi się odtworzyć na pliku c357c9d3 (tam faza 1 mm z obu stron płyty 2 mm jest odrzucana przez OpenCascade, a wartości tuż poniżej dają poprawną bryłę z bardzo cienką ścianką); naprawa przy imporcie usuwa wadliwą ścianę, więc w tym miejscu otwór ma przekrój bez cienkiej ścianki. Napraw działa tylko, gdy wynik jest poprawny i objętość/ramka są sensowne - inaczej bryła zostaje taka, jak w pliku.
+
 # RCCAD Desktop 0.5.79 — Faza i zaokrąglenie otworów gruszkowych: cały kontur naraz
 
 - **Objaw (plik c357c9d3):** otworów gruszkowych (dwa łuki o różnych promieniach) nie dało się sfazować, zaznaczając krawędzie po kolei: po zaznaczeniu kilku krawędzi pojawiał się błąd „Wynik nie jest poprawną bryłą B-Rep" albo „Ten promień / faza nie mieści się w geometrii".

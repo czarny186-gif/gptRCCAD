@@ -841,3 +841,19 @@ class TinyEdgeContourTests(unittest.TestCase):
         edges = box.Edges()
         i = [n for n, e in enumerate(edges) if e.geomType() == 'CIRCLE'][0]
         self.assertEqual(k.with_tiny_wires(box, [i]), [i])
+
+
+class RepairInvalidFacesTests(unittest.TestCase):
+    def test_valid_shape_is_returned_unchanged(self):
+        import cadquery as cq
+        box = cq.Workplane('XY').box(10, 10, 10).val()
+        self.assertIs(k.repair_invalid_faces(box), box)
+
+    def test_chamfer_check_keeps_ordinary_results(self):
+        import cadquery as cq
+        plate = cq.Workplane('XY').box(30, 20, 4).faces('>Z').workplane().hole(6).val()
+        edges = plate.Edges()
+        top = [i for i, e in enumerate(edges) if e.geomType() == 'CIRCLE' and abs(e.Center().z - 2) < 1e-6]
+        out = k.blend(plate, top, 0.8, 'chamfer')
+        self.assertTrue(out.isValid())
+        self.assertLess(out.Volume(), plate.Volume())

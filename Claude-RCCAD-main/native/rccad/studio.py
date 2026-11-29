@@ -11555,6 +11555,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 shapes = [(shape, kind, None) for shape, kind in kernel.import_shapes(path)]
             bodies = []
             for i, (shape, kind, assembly) in enumerate(shapes):
+                if kind == 'solid':
+                    shape = kernel.repair_invalid_faces(shape)       # ściana o zerowej grubości z pliku nie psuje całej bryły
                 default_name = stem if i == 0 else f'{stem} {i + 1}'
                 names = [name for name in assembly['names'] if name] if assembly else []
                 folder = ' / '.join([stem, *names[1:-1]])[:60] if len(names) > 2 else ''

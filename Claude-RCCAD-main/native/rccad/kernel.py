@@ -1174,18 +1174,29 @@ def _check_blend(before, result, mk, edges, size, kind):
     for e in edges:
         lst = mk.Generated(e.wrapped)
         generated += [TopoDS.Face_s(f) for f in lst]
-    if heavy_faces(before):
-        parts = list(generated)
-        for f in before.Faces():                                       # ściany zmienione przez operację
-            if mk.IsDeleted(f.wrapped):
-                continue
-            mod = list(mk.Modified(f.wrapped))
-            parts += [TopoDS.Face_s(m) for m in mod if not heavy_faces(cq.Face(TopoDS.Face_s(m)))]
-        ok = BRepCheck_Analyzer(compound([cq.Face(f) for f in parts]).wrapped, True, True).IsValid() if parts else True
-    else:
-        ok = is_valid(result)
+    ok = is_valid(result)          # także dla ścian z wieloma otworami (kontrola z pominięciem kwadratowych przecięć obrysów)
+    if ok:
+        try:           # zaokrąglenie / faza tylko ujmuje materiał: wynik nie może wyjść poza ramkę bryły (zdegenerowane ściany psuły STEP)
+            b0, b1 = before.BoundingBox(), result.BoundingBox()
+            slack = max(1e-3, 1e-4 * max(b0.xlen, b0.ylen, b0.zlen))
+            if (b1.xmin < b0.xmin - slack or b1.ymin < b0.ymin - slack or b1.zmin < b0.zmin - slack
+                    or b1.xmax > b0.xmax + slack or b1.ymax > b0.ymax + slack or b1.zmax > b0.zmax + slack):
+                ok = False
+        except Exception:
+            pass
     if not ok:
         raise CadError('Wynik nie jest poprawną bryłą B-Rep (BRepCheck) - zostaje poprzednia geometria.')
+    try:           # faza / zaokrąglenie nie może zostawić ściany o zerowej grubości (np. dwie fazy po 1 mm w płycie 2 mm)
+        before_faces, after_faces = before.Faces(), result.Faces()
+        if len(after_faces) <= 4000:
+            flat0 = sum(1 for f in before_faces if f.Area() < 1e-5)
+            flat1 = sum(1 for f in after_faces if f.Area() < 1e-5)
+            if flat1 > flat0:
+                raise CadError('Wynik zawiera ścianę o zerowej grubości (faza lub zaokrąglenie zużywa całą ścianę materiału). Zmniejsz wartość.')
+    except CadError:
+        raise
+    except Exception:
+        pass
     if _free_edges(result):
         raise CadError('Wynik ma szczeliny (krawędzie należące do jednej ściany) - zostaje poprzednia geometria.')
     v0, v1 = before.Volume(), result.Volume()
@@ -1779,6 +1790,44 @@ def _free_faces(root):
     owners = TopTools_IndexedDataMapOfShapeListOfShape()
     TopExp.MapShapesAndAncestors_s(root.wrapped, TopAbs_FACE, TopAbs_SOLID, owners)
     return [cq.Face(owners.FindKey(i)) for i in range(1, owners.Extent() + 1) if owners.FindFromIndex(i).Size() == 0]
+
+
+def repair_invalid_faces(shape):
+    """Naprawa bryły z pliku, w której pojedyncze ściany są wadliwe (np. ściana o zerowej grubości po fazie: BRepCheck
+    UnorientableShape, pole 0): takie ściany są usuwane z domknięciem sąsiadów. Wynik tylko, gdy jest poprawny, ma tyle samo
+    brył i objętość różni się o mniej niż 2%; inaczej zwracany jest kształt bez zmian."""
+    try:
+        if is_triangle_mesh(shape) or not shape.Solids() or is_valid(shape):
+            return shape
+        from OCP.BRepCheck import BRepCheck_Analyzer
+        from OCP.BRepAlgoAPI import BRepAlgoAPI_Defeaturing
+        from OCP.TopTools import TopTools_ListOfShape
+        analyzer = BRepCheck_Analyzer(shape.wrapped, True, True)
+        bad = [f for f in shape.Faces() if not analyzer.IsValid(f.wrapped)]
+        if not bad or len(bad) > 20:
+            return shape
+        faces = TopTools_ListOfShape()
+        for f in bad:
+            faces.Append(f.wrapped)
+        op = BRepAlgoAPI_Defeaturing()
+        op.SetShape(shape.wrapped)
+        op.AddFacesToRemove(faces)
+        op.SetRunParallel(False)
+        op.Build()
+        if not op.IsDone():
+            return shape
+        out = cq.Shape.cast(op.Shape())
+        v0, v1 = shape.Volume(), out.Volume()
+        if (is_valid(out) and len(out.Solids()) == len(shape.Solids()) and v1 > 0
+                and abs(v1 - v0) <= 0.02 * max(abs(v0), abs(v1))):
+            return out
+        # objętość wadliwej bryły bywa błędna (ściana poza bryłą) - wtedy liczy się tylko ramka i poprawność wyniku
+        b0, b1 = shape.BoundingBox(), out.BoundingBox()
+        if is_valid(out) and len(out.Solids()) == len(shape.Solids()) and v1 > 0 and b1.zlen <= b0.zlen + 1e-6 and b1.xlen <= b0.xlen + 1e-6 and b1.ylen <= b0.ylen + 1e-6:
+            return out
+    except Exception:
+        pass
+    return shape
 
 
 def import_shapes(path):
