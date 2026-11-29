@@ -1137,7 +1137,7 @@ def _separate(tools, cancel=None):
         op = BRepAlgoAPI_Fuse()
         op.SetArguments(a)
         op.SetTools(tl)
-        op.SetRunParallel(True)
+        op.SetRunParallel(kernel.PARALLEL)
         op.Build()
         if op.IsDone():
             return op.Shape()

@@ -786,7 +786,7 @@ def _boolean(kind, a, b, what):
     tools.Append(b)
     op.SetArguments(args)
     op.SetTools(tools)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.Build()
     if not op.IsDone():
         raise kernel.CadError(f'Operacja Boolean nie powiodła się ({what}).')
@@ -956,7 +956,7 @@ def _cut_tools(shape, tools, what):
     op = BRepAlgoAPI_Cut()
     op.SetArguments(args)
     op.SetTools(tl)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.Build()
     if not op.IsDone():
         raise kernel.CadError(f'Operacja Boolean nie powiodła się ({what}).')

@@ -232,7 +232,7 @@ def field_tools(G, pl, recipe, ctx, cancel=None):
             sols = [raw] if rect else _mask_clip(raw, m, R, hmax * 1.5 + 1.0)
         if not sols:
             tool = BRepAlgoAPI_Common(raw, cookie)
-            tool.SetRunParallel(True)
+            tool.SetRunParallel(kernel.PARALLEL)
             tool.Build()
             sols = [tool.Shape()]
     except Exception as exc:

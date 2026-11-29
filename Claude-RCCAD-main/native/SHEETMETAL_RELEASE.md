@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.74 — Tryb bezpieczny (bez wielowątkowości silnika geometrii) do wykrycia awarii pamięci
+
+- **Kontekst:** crash.log użytkownika (0.5.72) pokazuje awarię sterty pamięci (0xc0000374) w wątku głównym; użytkownik zgłasza, że program zamyka się podczas operacji wyciągania. Na Linuksie 250 powtórzeń wyciągania z podglądem, zatwierdzaniem i cofaniem przeszło bez awarii, więc tej awarii nie udało się odtworzyć poza Windows.
+- **Tryb bezpieczny:** gdy w folderze %LOCALAPPDATA%\RCCAD leży pusty plik safe.txt (albo ustawiona jest zmienna RCCAD_SAFE=1), silnik geometrii liczy na jednym wątku: operacje logiczne, siatkowanie i sprawdzanie ścian nie są równoległe (także w procesach liczących). Jest wolniejszy, ale pozwala sprawdzić, czy awarie pamięci pochodzą z równoległego liczenia. Bez pliku program działa jak dotąd.
+- **Ograniczenia (uczciwie):** to narzędzie do zawężenia przyczyny, nie naprawa. Jeśli w trybie bezpiecznym awarie znikną, równoległość zostanie wyłączona na stałe tam, gdzie szkodzi; jeśli nie, activity.log i crash.log wskażą dalszy trop.
+
 # RCCAD Desktop 0.5.73 — Diagnostyka awarii: ślad czynności, strażnik bez fałszywych alarmów
 
 - **Z crash.log użytkownika (0.5.72):** o 11:10 nastąpiła awaria sterty pamięci (kod Windows 0xc0000374) w wątku głównym. Pozostałe wątki były bezczynne lub czekały (zapis w tle i przeliczanie historii nie liczyły w tym momencie), więc z samego śladu nie da się wskazać sprawcy - uszkodzenie sterty ujawnia się dopiero później niż powstaje.

@@ -532,7 +532,7 @@ def build(part, spec, env, lay, faces, p, components=(), others=(), sketch_edges
     op = BRepAlgoAPI_Fuse()
     op.SetArguments(args)
     op.SetTools(tl)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.Build()
     if not op.IsDone():
         raise kernel.CadError('Połączenie żeber z częścią obudowy nie powiodło się.')
@@ -557,7 +557,7 @@ def _multi(kind, arg, tools, what):
         tl.Append(t)
     op.SetArguments(args)
     op.SetTools(tl)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.Build()
     if not op.IsDone():
         raise kernel.CadError(f'Operacja Boolean nie powiodła się ({what}).')

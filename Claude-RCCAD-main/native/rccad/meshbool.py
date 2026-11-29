@@ -211,7 +211,7 @@ def _cut(target, tool):
     op = BRepAlgoAPI_Cut()
     op.SetArguments(arguments)
     op.SetTools(tools)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.SetUseOBB(True)
     op.SetNonDestructive(True)
     op.Build()

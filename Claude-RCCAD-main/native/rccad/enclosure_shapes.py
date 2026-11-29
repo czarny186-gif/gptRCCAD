@@ -234,7 +234,7 @@ def solid(g, P):
         op = BRepAlgoAPI_Fuse()
         op.SetArguments(args)
         op.SetTools(tools)
-        op.SetRunParallel(True)
+        op.SetRunParallel(kernel.PARALLEL)
         op.Build()
         if not op.IsDone():
             raise kernel.CadError('Suma warstw konturu nie powiodła się.')

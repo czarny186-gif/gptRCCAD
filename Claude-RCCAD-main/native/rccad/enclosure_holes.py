@@ -409,7 +409,7 @@ def minkowski_segment(region, frame, axis, before, after):
     op = BRepAlgoAPI_Fuse()
     op.SetArguments(args)
     op.SetTools(tools)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.Build()
     if not op.IsDone():
         raise kernel.CadError('Luz kierunkowy: suma obszarów nie powiodła się.')

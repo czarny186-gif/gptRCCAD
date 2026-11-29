@@ -26,11 +26,25 @@ def positive(value, label="Wymiar"):
     return value
 
 
+def _safe_mode():
+    """Tryb bezpieczny: bez wielowątkowości silnika geometrii (operacje i siatkowanie liczą na jednym wątku). Włącza go zmienna RCCAD_SAFE=1
+    albo pusty plik safe.txt w folderze %LOCALAPPDATA%\\RCCAD - do sprawdzenia, czy awarie pamięci pochodzą z równoległego liczenia."""
+    import os
+    if os.environ.get('RCCAD_SAFE') == '1':
+        return True
+    base = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CACHE_HOME') or ''
+    return bool(base) and os.path.exists(os.path.join(base, 'RCCAD', 'safe.txt'))
+
+
+SAFE_MODE = _safe_mode()
+PARALLEL = not SAFE_MODE        # równoległe operacje logiczne OpenCascade
+
+
 # Wielordzeniowe liczenie wewnątrz OpenCascade: operacje logiczne (połącz, wytnij, część wspólna, cięcie, gięcie blach),
 # sprawdzanie poprawności brył i siatkowanie do wyświetlania dzielą pracę na wszystkie rdzenie procesora.
 try:
     from OCP.BOPAlgo import BOPAlgo_Options
-    BOPAlgo_Options.SetParallelMode_s(True)
+    BOPAlgo_Options.SetParallelMode_s(PARALLEL)
 except Exception:       # starsza biblioteka: zostaje liczenie na jednym rdzeniu
     pass
 
@@ -149,7 +163,7 @@ def _register_pickling():
 _register_pickling()
 
 
-PARALLEL_MESH = True        # w procesach liczących wyłączone: tam równoległość daje sama pula procesów
+PARALLEL_MESH = PARALLEL        # w procesach liczących wyłączone: tam równoległość daje sama pula procesów
 
 
 def mesh_parallel(shape, tolerance, angular=.12):
@@ -225,7 +239,7 @@ def _mesh_heavy_faces(shape, tolerance, angular, heavy=None):
 
     def delabella(face):
         p = IMeshTools_Parameters()
-        p.Deflection, p.Angle, p.Relative, p.InParallel = float(tolerance), float(angular), True, True
+        p.Deflection, p.Angle, p.Relative, p.InParallel = float(tolerance), float(angular), True, PARALLEL
         p.MeshAlgo = IMeshTools_MeshAlgoType_Delabella
         BRepMesh_IncrementalMesh(face, p)
     for face in heavy:
@@ -1254,7 +1268,7 @@ def _splitter(shape, tools):
     sp = BRepAlgoAPI_Splitter()
     sp.SetArguments(args)
     sp.SetTools(tl)
-    sp.SetRunParallel(True)
+    sp.SetRunParallel(PARALLEL)
     sp.Build()
     if not sp.IsDone():
         raise CadError("Nie udało się przeciąć bryły.")
@@ -4265,7 +4279,7 @@ def _defeature(shape, faces):
     algo.SetShape(shape.wrapped)
     for f in faces:
         algo.AddFaceToRemove(f.wrapped)
-    algo.SetRunParallel(True)
+    algo.SetRunParallel(PARALLEL)
     algo.Build()
     if not algo.IsDone():
         return None

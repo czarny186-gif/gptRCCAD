@@ -393,7 +393,7 @@ def cut_many(shape, tools, batch=3000, cancel=None, progress=None, track=None):
         op = BRepAlgoAPI_Cut()
         op.SetArguments(args)
         op.SetTools(tl)
-        op.SetRunParallel(True)
+        op.SetRunParallel(kernel.PARALLEL)
         op.SetUseOBB(True)
         op.SetNonDestructive(True)
         op.Build()
@@ -515,7 +515,7 @@ def cut_tiled(shape, tools, target=180, cancel=None, progress=None, op='cut'):
     fu.SetArguments(args)
     fu.SetTools(tl)
     fu.SetGlue(BOPAlgo_GlueShift)
-    fu.SetRunParallel(True)
+    fu.SetRunParallel(kernel.PARALLEL)
     fu.Build()
     if not fu.IsDone():
         return None
@@ -546,7 +546,7 @@ def fuse_many(shape, parts):
     op = BRepAlgoAPI_Fuse()
     op.SetArguments(args)
     op.SetTools(tl)
-    op.SetRunParallel(True)
+    op.SetRunParallel(kernel.PARALLEL)
     op.Build()
     if not op.IsDone():
         raise kernel.CadError('Dołączenie łopatek żaluzji nie powiodło się.')
@@ -571,7 +571,7 @@ def fuse_batches(shape, tools, batch=3000, cancel=None, progress=None):
         op = BRepAlgoAPI_Fuse()
         op.SetArguments(args)
         op.SetTools(tl)
-        op.SetRunParallel(True)
+        op.SetRunParallel(kernel.PARALLEL)
         op.SetUseOBB(True)
         op.SetNonDestructive(True)
         op.Build()
