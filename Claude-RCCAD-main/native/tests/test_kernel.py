@@ -800,3 +800,18 @@ class HealStepsTests(unittest.TestCase):
         out = k.boolean('union', a, [b])
         self.assertEqual(len([f for f in out.Faces() if abs(f.normalAt().z - 1) < 1e-9]), 2)
         self.assertAlmostEqual(out.Volume(), 400 * 10 + 400 * 10.5, places=3)
+
+
+class BackgroundMeshingTests(unittest.TestCase):
+    def test_meshing_in_background_thread_does_not_write_into_shared_shape(self):
+        """Siatka liczona w wątku w tle powstaje na kopii - kształt używany przez okno nie dostaje danych z innego wątku."""
+        import threading, cadquery as cq
+        from OCP.BRep import BRep_Tool
+        shape = cq.Workplane('XY').box(10, 10, 10).val()
+        out = []
+        t = threading.Thread(target=lambda: out.append(k.display_mesh(shape)))
+        t.start();t.join()
+        self.assertTrue(len(out[0].triangles) >= 12)
+        self.assertTrue(all(BRep_Tool.Triangulation_s(f.wrapped, __import__('OCP.TopLoc', fromlist=['TopLoc_Location']).TopLoc_Location()) is None for f in shape.Faces()))
+        main = k.display_mesh(shape)
+        self.assertEqual(len(main.triangles), len(out[0].triangles))

@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.77 — Awaria sterty pamięci podczas wyciągania: siatki w tle liczone na kopii kształtu
+
+- **Z activity.log i crash.log użytkownika:** wszystkie pięć awarii (kod 0xc0000374) wypadło w trybie wyciągania, kilkadziesiąt sekund po starcie wątku „Zadanie w tle (_warm_history)" (wstępne liczenie siatek całej historii, gdy nic nie robisz); ten wątek był obecny w każdym zrzucie.
+- **Przyczyna (najbardziej prawdopodobna):** gdy procesy liczące nie odpowiadały albo było ich za mało, siatkowanie wracało do wątku w tle w programie głównym i zapisywało dane siatki w tych samych ścianach kształtu, których w tym samym czasie używało okno (podpowiedzi, wyciąganie, zapis). Równoległy zapis do tych samych ścian psuje stertę pamięci, a awaria wychodzi dopiero później.
+- **Poprawka:** siatka liczona w wątku w tle powstaje na kopii kształtu (nie dotyka kształtu używanego przez okno), a wstępne liczenie historii w ogóle nie liczy siatek w programie głównym - tylko w procesach liczących (gdy są zajęte, próbuje później).
+- **Ograniczenia (uczciwie):** to wniosek ze śladów, a nie odtworzona awaria - na Linuksie awarii nie da się wywołać. Jeśli po tej wersji awaria nadal wystąpi, wyślij kolejne crash.log i activity.log. Kopia kształtu to niewielki dodatkowy koszt czasu przy siatkach w tle.
+
 # RCCAD Desktop 0.5.76 — Wyrównane ściany stają się jedną ścianą (naprawa mikro-stopni po połączeniu)
 
 - **Objaw (plik e8678f5f):** po wyrównaniu dwóch powierzchni na jednej ściance i połączeniu brył ściany leżały na „prawie” tej samej wysokości (różnica 0,0002-0,0004 mm), więc model był jedną bryłą, ale ściany pozostawały osobne, rozdzielone ledwie widocznym stopniem - widoczne szwy zamiast jednej płaszczyzny. Zwykłe „czyszczenie” ich nie scalało, bo stopień zawierał wąską ściankę między nimi.

@@ -377,7 +377,7 @@ def fine_meshes(shapes):
     return out
 
 
-def mesh_many(items, tolerance=.12, coarse=False, on_result=None):
+def mesh_many(items, tolerance=.12, coarse=False, on_result=None, local=True):
     """items: [(kształt, czy_bryła)] -> [(siatka, None) | (None, komunikat)] w tej samej kolejności.
     Przy co najmniej MIN_PARALLEL kształtach i gotowych procesach liczą procesy (po kolei rozdzielane), inaczej - bieżący proces.
     coarse=True: duże bryły dostają zgrubną siatkę (dokładną dolicza potem okno w tle)."""
@@ -386,7 +386,7 @@ def mesh_many(items, tolerance=.12, coarse=False, on_result=None):
     if len(items) < MIN_PARALLEL or not slots:
         results = []
         for shape, solid in items:
-            result = _mesh_local(shape, solid, tolerance, False)
+            result = _mesh_local(shape, solid, tolerance, False) if local else (None, 'Brak wolnego procesu liczącego.')
             results.append(result)
             if on_result is not None:
                 on_result(result)
@@ -428,7 +428,7 @@ def mesh_many(items, tolerance=.12, coarse=False, on_result=None):
             if following is not None:
                 submit(following)
             if result is None:
-                result = _mesh_local(shape, solid, tolerance, False)
+                result = _mesh_local(shape, solid, tolerance, False) if local else (None, 'Brak wolnego procesu liczącego.')
             results.append(result)
             if on_result is not None:
                 on_result(result)
@@ -443,6 +443,14 @@ def mesh_many(items, tolerance=.12, coarse=False, on_result=None):
 
 def _mesh_local(shape, solid, tolerance, coarse):
     from . import kernel
+    import threading
+    if threading.current_thread() is not threading.main_thread():
+        # siatkowanie dopisuje dane do ścian kształtu: w wątku w tle liczy się na kopii, bo ten sam kształt może w tej chwili
+        # czytać i siatkować okno (równoległy zapis do tych samych ścian psuje stertę pamięci)
+        try:
+            shape = shape.copy()
+        except Exception:
+            pass
     try:
         kernel.valid(shape, solid)
         return kernel.display_mesh(shape, tolerance, coarse=coarse and kernel.heavy(shape)), None

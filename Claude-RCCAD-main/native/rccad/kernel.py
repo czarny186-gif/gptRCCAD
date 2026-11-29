@@ -1,6 +1,7 @@
 """Exact CAD geometry. No GUI or triangle-based Boolean operations."""
 from __future__ import annotations
 from dataclasses import dataclass
+import threading
 from math import isfinite
 from pathlib import Path
 import cadquery as cq
@@ -2069,6 +2070,11 @@ def display_mesh(shape, tolerance=.12, angular=None, coarse=False):
     coarse=True: zgrubna siatka (fine=False) - pokazana od razu, dokładna przychodzi później."""
     if is_triangle_mesh(shape):
         return triangle_mesh_display(shape)
+    if threading.current_thread() is not threading.main_thread() and not shape.isNull():
+        try:
+            shape = shape.copy()        # siatkowanie zapisuje w ścianach kształtu: w tle na kopii, bo okno może go w tym czasie używać
+        except Exception:
+            pass
     if coarse:
         tolerance, angular = COARSE
     elif angular is None:
