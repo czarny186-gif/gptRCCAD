@@ -1,4 +1,4 @@
-# RCCAD Desktop 0.5.77 — Awaria sterty pamięci podczas wyciągania: siatki w tle liczone na kopii kształtu
+# RCCAD Desktop 0.5.78 — Awaria sterty pamięci podczas wyciągania: siatki w tle liczone na kopii kształtu
 
 - **Z activity.log i crash.log użytkownika:** wszystkie pięć awarii (kod 0xc0000374) wypadło w trybie wyciągania, kilkadziesiąt sekund po starcie wątku „Zadanie w tle (_warm_history)" (wstępne liczenie siatek całej historii, gdy nic nie robisz); ten wątek był obecny w każdym zrzucie.
 - **Przyczyna (najbardziej prawdopodobna):** gdy procesy liczące nie odpowiadały albo było ich za mało, siatkowanie wracało do wątku w tle w programie głównym i zapisywało dane siatki w tych samych ścianach kształtu, których w tym samym czasie używało okno (podpowiedzi, wyciąganie, zapis). Równoległy zapis do tych samych ścian psuje stertę pamięci, a awaria wychodzi dopiero później.

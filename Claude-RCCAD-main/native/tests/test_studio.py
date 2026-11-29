@@ -2231,7 +2231,7 @@ class StudioTests(unittest.TestCase):
         doc=Document()
         for i in range(4):doc.commit([Body(f'B{i}',cq.Workplane().box(5+i,5,5).val())])
         calls=[]
-        def broken(items,tolerance=.12,coarse=False):
+        def broken(items,tolerance=.12,coarse=False,**kw):
             calls.append(len(items));return [(None,'błąd')]*len(items)
         with patch.object(workers,'mesh_many',broken):
             n=0
