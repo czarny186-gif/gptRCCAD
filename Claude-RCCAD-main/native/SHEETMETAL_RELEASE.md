@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.86 — Rysunek techniczny z siatki STL
+
+- **Błąd:** w narzędziu Rysunek (techniczny i automatyczny) nie dało się wskazać obiektu z pliku STL - klikanie siatki kończyło się komunikatem „Kliknij bryłę albo szkic”.
+- **Poprawka:** siatka STL (także z listy Obiekty i z kilku siatek naraz) może być źródłem rysunku. Rzuty liczy nowy algorytm dla siatek (`drawing.mesh_hlr`) zamiast HLR OpenCascade na tysiącach trójkątów: rysowane są krawędzie ostre (kąt > 30°), obrysowe i brzegowe, z liniami ukrytymi (bufor identyfikatorów trójkątów). Wszystkie rzuty, arkusze, wymiary gabarytów i zapis (PDF, DXF, SVG, JPG) działają jak dla bryły. Siatka 30 tys. trójkątów: ok. 0,3 s na rzut.
+- Ograniczenia: dla siatek nie ma rozpoznawania okręgów (wymiary średnic, osie otworów) - siatka nie ma powierzchni walcowych; siatki STL nie łączą się w jeden rysunek z bryłami B-Rep (wybierz same siatki albo same bryły); gładkie krawędzie poniżej 30° nie są rysowane.
+
 # RCCAD Desktop 0.5.85 — Faza / zaokrąglenie: największa możliwa wartość, realistyczny podgląd; wartości startowe 1 mm
 
 - **Za duża wartość:** zamiast wyłączać podgląd z komunikatem, program szuka w tle największej możliwej wartości (bisekcja, krok 0,01 mm, sprawdzanie samym OpenCascade), ustawia ją w polu i pokazuje podgląd dla niej („Za duża wartość - ustawiono największą możliwą: X mm”). Zapis do historii używa tej samej wartości.

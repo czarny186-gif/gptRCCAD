@@ -1407,7 +1407,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.dr_panels, self.dr_status, self.dr_apply = {}, {}, {}
         self.dr_ids = []
         for key, title, kind, sub, desc in (
-                ('drawing', 'Rysunek techniczny', 'x_drawing', 'Wskaż bryłę albo szkic', 'Kliknij bryłę albo szkic (podświetla się). Szkic daje płaski rysunek w jego płaszczyźnie. Otworzy się osobne okno: wybierzesz rzuty, wymiary i arkusz, zmierzysz dowolne miejsce rysunku i zapiszesz go jako PDF, DXF, SVG lub JPG.'),
+                ('drawing', 'Rysunek techniczny', 'x_drawing', 'Wskaż bryłę albo szkic', 'Kliknij bryłę, siatkę STL albo szkic (podświetla się). Szkic daje płaski rysunek w jego płaszczyźnie; siatka STL - rzuty ostrych krawędzi i obrysu (bez okręgów i wymiarów średnic). Otworzy się osobne okno: wybierzesz rzuty, wymiary i arkusz, zmierzysz dowolne miejsce rysunku i zapiszesz go jako PDF, DXF, SVG lub JPG.'),
                 ('autodrawing', 'Rysunek automatyczny', 'x_autodrawing', 'Wskaż bryłę albo szkic', 'Kliknij bryłę albo szkic. Program sam dobierze rzuty, arkusz, skalę i wymiary, a zapyta tylko o format i miejsce zapisu.'),
                 ('sheetdrawing', 'Rysunek blachy do gięcia', 'x_sheetdrawing', 'Wskaż blachę', 'Kliknij blachę (zgiętą albo rozłożoną). Powstanie rozwinięcie widziane od góry blachy: wymiary całości, odległości linii gięcia od krawędzi i między sobą, kierunek, kąt i promień każdego gięcia oraz grubość blachy.'),
                 ('plydrawing', 'Rysunek płyt', 'x_plydrawing', 'Wskaż płytę pudełka', 'Kliknij dowolną płytę pudełka albo mebla ze sklejki. Wszystkie płyty z jego grupy zostaną rozłożone płasko obok siebie - każda z nazwą i wymiarami; widok izometryczny pokazuje całość złożoną.')):
@@ -2261,13 +2261,13 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.hint({'mdist': 'Odległość: kliknij pierwszy punkt.', 'mangle': 'Kąt: kliknij pierwszy punkt ramienia.',
                        'mrad': 'Kliknij okrągłą krawędź lub łuk.', 'mprops': 'Kliknij bryłę albo szkic.'}[mode])
         elif mode in DRAWING_MODES:
-            kinds = ('solid', 'sketch') if mode in ('drawing', 'autodrawing') else ('solid',)
+            kinds = ('solid', 'sketch', 'mesh') if mode in ('drawing', 'autodrawing') else ('solid',)
             solids = [i for i in self.selected if (b := self.document.get(i)) is not None and b.kind in kinds]
             self.dr_ids = solids if mode in ('drawing', 'autodrawing') and len(solids) > 1 else []   # kilka zaznaczonych - od razu wybrane
             self._dr_update(mode)
             self.dr_panels[mode].show()
             self.view.setCursor(Qt.PointingHandCursor)
-            self.hint('Rysunek techniczny: kliknij bryłę albo szkic, z którego ma powstać rysunek.')
+            self.hint('Rysunek techniczny: kliknij bryłę, siatkę STL albo szkic, z którego ma powstać rysunek.')
         elif mode == 'sheet':
             self.sheet_panel.show()
             self.sheet_pick = None
@@ -5964,9 +5964,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
 
     def dr_add(self, ids):
         """Lista Obiekty / Shift + klik w trybie rysunku: bryły (także cała grupa) dochodzą do rysunku; ponownie - odchodzą."""
-        ids = [i for i in ids if (b := self.document.get(i)) is not None and b.kind in ('solid', 'sketch')]
+        ids = [i for i in ids if (b := self.document.get(i)) is not None and b.kind in ('solid', 'sketch', 'mesh')]
         if not ids:
-            self.toast('Ta pozycja nie zawiera brył ani szkiców.')
+            self.toast('Ta pozycja nie zawiera brył, siatek ani szkiców.')
             return
         if all(i in self.dr_ids for i in ids):
             self.dr_ids = [i for i in self.dr_ids if i not in ids]
@@ -5990,6 +5990,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             name = folders.pop() if len(folders) == 1 and next(iter({b.folder for b in bodies})) else f'{bodies[0].name} (+{len(bodies) - 1})'
             body = replace(bodies[0], name=name, shape=kernel.compound([b.shape for b in bodies]))     # szkice: płaski rysunek w płaszczyźnie pierwszego
         else:
+            if any(b.kind == 'mesh' for b in bodies) and not all(b.kind == 'mesh' for b in bodies):
+                self.toast('Siatek STL nie da się połączyć w jeden rysunek z bryłami B-Rep - wybierz same siatki albo same bryły.', 6000)
+                return
             folders = {b.folder for b in bodies}
             name = folders.pop() if len(folders) == 1 and next(iter({b.folder for b in bodies})) else f'{bodies[0].name} (+{len(bodies) - 1})'
             body = Body(name, kernel.compound([b.shape for b in bodies]), 'solid')
@@ -6010,8 +6013,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 return
         hit = self.view.pick_face(x, y)
         body = self.document.get(hit[0]) if hit else None
-        if body is None or body.kind != 'solid':
-            self.toast('Kliknij bryłę albo szkic.' if mode in ('drawing', 'autodrawing') else 'Kliknij bryłę (nie szkic).')
+        mesh_ok = mode in ('drawing', 'autodrawing') and body is not None and body.kind == 'mesh'      # rysunek także z siatki STL
+        if body is None or (body.kind != 'solid' and not mesh_ok):
+            self.toast('Kliknij bryłę, siatkę STL albo szkic.' if mode in ('drawing', 'autodrawing') else 'Kliknij bryłę (nie szkic).')
             return
         if mode in ('drawing', 'autodrawing') and (shift or self.dr_ids):
             self.dr_add(self._group_ids(body.id))      # rysunek z kilku brył: kliknięta dochodzi do wybranych
@@ -6813,7 +6817,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         """Przed wyborem bryła pod kursorem podświetla się na niebiesko - widać, którą skorupa obejmie."""
         hit = self.view.pick_face(x, y)
         body = self.document.get(hit[0]) if hit else None
-        if body is None or body.kind != 'solid' or body.mesh is None:
+        if body is None or (body.kind != 'solid' and not (body.kind == 'mesh' and self.mode in ('drawing', 'autodrawing'))) or body.mesh is None:
             if self._hover_key is not None:
                 self._hover_key = None
                 self.view.set_preview_mesh(None)

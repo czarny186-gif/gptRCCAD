@@ -205,10 +205,122 @@ def figure_centers(polylines, skip=()):
     return out
 
 
+SHARP_MESH = float(np.cos(np.radians(30.0)))       # kąt między trójkątami, od którego krawędź siatki (STL) jest rysowana jako ostra
+
+
+def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
+    """(widoczne, ukryte) krawędzie rzutu siatki trójkątów (STL) jako łamane w układzie obrazu (X w prawo, Y w górę).
+    Rysowane są tylko krawędzie ostre (kąt > 30°), obrysowe (sylwetka względem kierunku patrzenia) i brzegowe; widoczność liczy
+    bufor identyfikatorów trójkątów (malowanie od najdalszych) z porównaniem głębokości w płaszczyźnie trójkąta."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPolygon
+    from PySide6.QtCore import QPoint
+    n, x = _unit(normal), _unit(xdir)
+    y = np.cross(n, x)
+    V = np.asarray(vertices, float)
+    T = np.asarray(tris, np.int64).reshape(-1, 3)
+    U, W, D = V @ x, V @ y, V @ n               # D: głębokość - większa = bliżej patrzącego
+    umin, umax, vmin, vmax = U.min(), U.max(), W.min(), W.max()
+    span = max(umax - umin, vmax - vmin, 1e-9)
+    scale = max_px / span
+    width, height = int((umax - umin) * scale) + 5, int((vmax - vmin) * scale) + 5
+    px, py = (U - umin) * scale + 2.0, (vmax - W) * scale + 2.0
+    tu, tv, td = U[T], W[T], D[T]
+    nrm = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    length = np.maximum(np.linalg.norm(nrm, axis=1), 1e-18)
+    nrm = nrm / length[:, None]
+    facing = nrm @ n                              # > 0: trójkąt zwrócony do patrzącego
+    order = np.argsort(td.mean(axis=1), kind='stable')       # od najdalszych: bliższe zamalowują dalsze
+    image = QImage(width, height, QImage.Format_RGB32)
+    image.fill(0)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.Antialiasing, False)
+    painter.setPen(Qt.NoPen)
+    ix, iy = np.rint(px).astype(int), np.rint(py).astype(int)
+    for t in order:
+        a, b, c = T[t]
+        painter.setBrush(QBrush(QColor.fromRgb(0xff000000 | int(t + 1))))
+        painter.drawPolygon(QPolygon([QPoint(int(ix[a]), int(iy[a])), QPoint(int(ix[b]), int(iy[b])), QPoint(int(ix[c]), int(iy[c]))]))
+    painter.end()
+    stride = image.bytesPerLine() // 4
+    buf = (np.frombuffer(bytes(image.constBits()), dtype=np.uint32).reshape(height, stride)[:, :width] & 0xFFFFFF).astype(np.int64)
+    # krawędzie: ostre, obrysowe, brzegowe
+    pairs = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
+    owner = np.tile(np.arange(len(T)), 3)
+    srt = np.lexsort((pairs[:, 1], pairs[:, 0]))
+    pairs, owner = pairs[srt], owner[srt]
+    new = np.ones(len(pairs), bool)
+    new[1:] = (pairs[1:] != pairs[:-1]).any(axis=1)
+    group = np.cumsum(new) - 1
+    sizes = np.bincount(group)
+    starts = np.flatnonzero(new)
+    two = sizes[group[starts]] == 2
+    first = starts[two]
+    fa, fb = owner[first], owner[first + 1]
+    crease = (nrm[fa] * nrm[fb]).sum(axis=1) < SHARP_MESH
+    outline = (facing[fa] > 0) != (facing[fb] > 0)
+    keep = np.concatenate([pairs[first[crease | outline]], pairs[starts[sizes != 2]]])
+    if not len(keep):
+        return [], []
+    # plan głębokości trójkąta: d(u, v) = d0 - (nu * (u - u0) + nv * (v - v0)) / nd
+    nu = np.cross(np.stack([tu[:, 1] - tu[:, 0], tv[:, 1] - tv[:, 0], td[:, 1] - td[:, 0]], 1),
+                  np.stack([tu[:, 2] - tu[:, 0], tv[:, 2] - tv[:, 0], td[:, 2] - td[:, 0]], 1))
+    nd_ok = np.abs(nu[:, 2]) > 1e-12 * np.maximum(np.linalg.norm(nu, axis=1), 1e-18)
+    denom = np.where(nd_ok, nu[:, 2], 1.0)
+    slope_u, slope_v = -nu[:, 0] / denom, -nu[:, 1] / denom
+    base = 0.002 * float(np.linalg.norm([span, D.max() - D.min()]))
+    # podział krawędzi na odcinki (około 6 px) i klasyfikacja po środku odcinka
+    a, b = keep[:, 0], keep[:, 1]
+    lengths = np.hypot((U[b] - U[a]) * scale, (W[b] - W[a]) * scale)
+    parts = np.clip(np.ceil(lengths / 6.0), 1, 80).astype(int)
+    edge_of = np.repeat(np.arange(len(keep)), parts)
+    k = np.concatenate([np.arange(c) for c in parts]) if len(parts) else np.zeros(0, int)
+    t0, t1 = (k / parts[edge_of]), ((k + 1) / parts[edge_of])
+    ea, eb = a[edge_of], b[edge_of]
+    su0, sv0, sd0 = (U[ea] + (U[eb] - U[ea]) * t0), (W[ea] + (W[eb] - W[ea]) * t0), (D[ea] + (D[eb] - D[ea]) * t0)
+    su1, sv1 = (U[ea] + (U[eb] - U[ea]) * t1), (W[ea] + (W[eb] - W[ea]) * t1)
+    tm = (t0 + t1) / 2
+    mu, mv, md = (U[ea] + (U[eb] - U[ea]) * tm), (W[ea] + (W[eb] - W[ea]) * tm), (D[ea] + (D[eb] - D[ea]) * tm)
+    cx, cy = np.rint((mu - umin) * scale + 2.0).astype(int), np.rint((vmax - mv) * scale + 2.0).astype(int)
+    visible = np.zeros(len(mu), bool)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            xx, yy = np.clip(cx + dx, 0, width - 1), np.clip(cy + dy, 0, height - 1)
+            tid = buf[yy, xx] - 1
+            empty = tid < 0
+            tt = np.where(empty, 0, tid)
+            plane = td[tt, 0] + slope_u[tt] * (mu - tu[tt, 0]) + slope_v[tt] * (mv - tv[tt, 0])
+            plane = np.where(nd_ok[tt], plane, td[tt].mean(axis=1))
+            tol = base + 1.5 * np.hypot(slope_u[tt], slope_v[tt]) / scale
+            visible |= empty | (md >= plane - tol)
+    segments = [(np.array([[su0[i], sv0[i]], [su1[i], sv1[i]]])) for i in range(len(mu))]
+    vis, hid = [], []
+    start = 0
+    for count in parts:                        # kolejne odcinki tej samej krawędzi o tej samej widoczności łączą się w jedną łamaną
+        run, state = [], None
+        for i in range(start, start + count):
+            if state is None or visible[i] != state:
+                if run:
+                    (vis if state else hid).append(np.vstack([run[0][0], *[r[1] for r in run]]))
+                run, state = [], bool(visible[i])
+            run.append(segments[i])
+        if run:
+            (vis if state else hid).append(np.vstack([run[0][0], *[r[1] for r in run]]))
+        start += count
+    return vis, hid
+
+
 def project_view(shape, name):
     label, normal, xdir = VIEWS[name]
     n, x = _unit(normal), _unit(xdir)
     y = np.cross(n, x)
+    from . import kernel
+    if kernel.is_triangle_mesh(shape):               # STL: rzut krawędzi ostrych i obrysu zamiast HLR na tysiącach trójkątów
+        vertices, tris = kernel._stl_arrays(shape)
+        visible, hidden = mesh_hlr(vertices, tris, n, x)
+        pts = np.vstack(visible) if visible else (np.vstack(hidden) if hidden else np.stack([vertices @ x, vertices @ y], 1))
+        bbox = (float(pts[:, 0].min()), float(pts[:, 1].min()), float(pts[:, 0].max()), float(pts[:, 1].max()))
+        return ViewGeom(name, visible, hidden, [], bbox, [])
     visible, hidden = hlr_edges(shape, n, x)
     pts = np.vstack(visible) if visible else (np.vstack(hidden) if hidden else np.zeros((1, 2)))
     bbox = (float(pts[:, 0].min()), float(pts[:, 1].min()), float(pts[:, 0].max()), float(pts[:, 1].max()))

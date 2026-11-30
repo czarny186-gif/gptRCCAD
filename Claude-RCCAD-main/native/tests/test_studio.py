@@ -1190,6 +1190,27 @@ class StudioTests(unittest.TestCase):
                 w.view_clicked(5,5,False,False);self.wait()
             self.assertTrue(os.path.getsize(path)>500)
 
+    # 0.5.86: rysunek techniczny także z siatki STL (rzuty ostrych krawędzi i obrysu z ukrytymi liniami)
+    def test_drawing_from_stl_mesh_body_window_and_auto_pdf(self):
+        import tempfile,os
+        w=self.w
+        with tempfile.TemporaryDirectory() as tmp:
+            stl=os.path.join(tmp,'p.stl')
+            cq.exporters.export(cq.Workplane('XY').box(40,30,10).faces('>Z').workplane().hole(8),stl,tolerance=.05,angularTolerance=.2)
+            mesh=Body('Siatka',k.read_stl(stl),'mesh').prepared();solid=Body('Pudło',k.box(10,10,10)).prepared()
+            w.document.commit([mesh,solid]);w.refresh()
+            w.toggle_mode('drawing')
+            with patch.object(w.view,'pick_face',return_value=(mesh.id,(0,0,1),(5,10,10))):w.view_clicked(5,5,False,False)
+            self.assertEqual(len(w._drawing_windows),1);win=w._drawing_windows[0];self.assertTrue(win.isVisible())
+            g=win.source.view('front');self.assertTrue(g.visible);self.assertTrue(g.hidden)          # otwór widać jako linie ukryte
+            self.assertAlmostEqual(g.bbox[2]-g.bbox[0],40,1);win.close()
+            w.dr_ids=[mesh.id,solid.id];w.set_mode('drawing');w.dr_ids=[mesh.id,solid.id]
+            before=len(w._drawing_windows);w.apply_drawing();self.assertEqual(w.mode,'drawing')      # siatki z bryłą B-Rep nie łączą się
+            path=os.path.join(tmp,'auto.pdf');w.toggle_mode('autodrawing');w.dr_ids=[]
+            with patch.object(w.view,'pick_face',return_value=(mesh.id,(0,0,1),(5,10,10))),patch('rccad.studio.QFileDialog.getSaveFileName',return_value=(path,'PDF')):
+                w.view_clicked(5,5,False,False);self.wait()
+            self.assertTrue(os.path.getsize(path)>500)
+
     def test_drawing_tab_loads_svg_and_dxf_files(self):
         import tempfile,os,ezdxf
         w=self.w;self.assertIn('importdrawing',w.tools);self.assertFalse(w.tools['importdrawing'].isCheckable())
