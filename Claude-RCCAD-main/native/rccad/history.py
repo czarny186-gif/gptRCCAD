@@ -1759,6 +1759,59 @@ def mod_preview_many(jobs, size, kind, margin):
     return kernel.display_mesh(kernel.compound(made), .3)
 
 
+def max_blend_size(jobs, size, kind):
+    """Największa wartość <= size (krok 0,01 mm), przy której zaokrąglenie / faza wszystkich zadań (bryła, krawędzie,
+    narożniki) się udaje; None, gdy nie udaje się nawet 0,01 mm. Wynik bisekcji, bo powodzenie rośnie monotonicznie z promieniem."""
+    import math
+
+    def ok(value):
+        try:
+            for shape, ids, points in jobs:
+                mod_many_job(shape, ids, points, value, kind)
+            return True
+        except Exception:
+            return False
+    def strict(value):          # sam OpenCascade (bez awaryjnej fazy klinem): ta daje wynik także dla absurdalnie dużych wartości
+        try:
+            for shape, ids, points in jobs:
+                if ids and not points:
+                    kernel.blend_full(shape, set(ids), value, kind)
+                else:
+                    mod_many_job(shape, ids, points, value, kind)
+            return True
+        except Exception:
+            return False
+    size = float(size)
+    floor = 0.01
+    if size <= floor:
+        return size if ok(size) else None
+    if strict(floor):
+        ok = strict
+    if ok(size):
+        return size
+    if not ok(floor):
+        return None
+    lo, hi = floor, size
+    for _ in range(8):
+        mid = (lo + hi) / 2
+        if ok(mid):
+            lo = mid
+        else:
+            hi = mid
+    value = max(math.floor(lo * 100 + 1e-9) / 100, floor)
+    while value > floor and not ok(value):
+        value = round(value - 0.01, 2)
+    return value
+
+
+def mod_clamped_preview(jobs, size, kind, margin):
+    """(użyta wartość, siatka podglądu) dla największej możliwej wartości <= size."""
+    used = max_blend_size(jobs, size, kind)
+    if used is None:
+        raise kernel.CadError('Dla wybranych elementów nie da się zrobić nawet najmniejszej wartości.')
+    return used, mod_preview_many(jobs, used, kind, margin)
+
+
 def map_edges(source, indices, base, tol=1e-4):
     """Krawędzie bryły `base` (bez późniejszych zaokrągleń / faz), na których leżą wskazane krawędzie bryły `source`
     (krawędź po zaokrągleniu sąsiedniej jest tylko krótsza). Krawędzie powstałe dopiero z zaokrąglenia są pomijane."""

@@ -1,3 +1,11 @@
+# RCCAD Desktop 0.5.85 — Faza / zaokrąglenie: największa możliwa wartość, realistyczny podgląd; wartości startowe 1 mm
+
+- **Za duża wartość:** zamiast wyłączać podgląd z komunikatem, program szuka w tle największej możliwej wartości (bisekcja, krok 0,01 mm, sprawdzanie samym OpenCascade), ustawia ją w polu i pokazuje podgląd dla niej („Za duża wartość - ustawiono największą możliwą: X mm”). Zapis do historii używa tej samej wartości.
+- **Realistyczny podgląd:** gdy wynik całej bryły jest gotowy (zaraz po zatrzymaniu zmian), bryła pokazuje się już z fazą / zaokrągleniem - zwykłym cieniowaniem i krawędziami - zamiast fioletowej nakładki. Podczas przeciągania działa jeszcze szybki podgląd (fioletowy); kliknięcie, zmiana wartości lub zaznaczenia wraca do trybu wyboru krawędzi.
+- **Wartości startowe:** faza i zaokrąglenie 1 mm (było 3 / 2 mm), wyciągnięcie 1 mm (było 10 mm; także druga wysokość).
+- Naprawa przy okazji: wynik liczony w tle po podglądzie nie był odbierany (zadanie było usuwane przed dostarczeniem sygnału końca).
+- Ograniczenia: zmiana istniejącej fazy / zaokrąglenia (tryb edycji) nadal pokazuje komunikat przy za dużej wartości; wyszukiwanie największej wartości wymaga kilku prób obliczeń, więc przy dużych bryłach trwa dłużej niż zwykły podgląd.
+
 # RCCAD Desktop 0.5.84 — Połączone bryły (Edycja → Połącz) w Dopasowaniu, Wyrównaniu, Twist, Lustrze i Szyku
 
 - **Błąd:** po Edycja → Połącz narzędzia Dopasowanie, Wyrównanie, Twist, Lustro i Szyk działały tylko na klikniętej bryle, a reszta połączenia zostawała na miejscu.

@@ -1853,9 +1853,34 @@ class StudioTests(unittest.TestCase):
         w=self.w;a=Body('A',k.box(20,20,20)).prepared();w.document.commit([a]);w.refresh();w.set_mode('mod')
         with patch.object(w.view,'nearest_edge',return_value=(a.id,0)):w.view_clicked(5,5,False,False)
         self.assertEqual(w.edges,{a.id:{0}});self.assertTrue(w.view.handles)
-        w.handle_dragged('mod',2.0);self.assertGreater(w.mod_size.value(),3.0);w.handle_released('mod')
+        w.handle_dragged('mod',2.0);self.assertGreater(w.mod_size.value(),1.0);w.handle_released('mod')
         w.mod_size.setValue(2);w.update_mod_preview();self.preview();self.assertTrue(w.view.preview_items,w.mod_status.text())
         w.apply_mod();self.wait();self.assertLess(w.document.bodies[0].shape.Volume(),8000)
+
+    # 0.5.84: wartości startowe 1 mm; za duża wartość faz / zaokrągleń ustawia się na największą możliwą (podgląd zostaje),
+    # a gotowy wynik całej bryły pokazuje się realistycznie (bryła z fazą zamiast fioletowej nakładki)
+    def test_blend_defaults_clamp_to_largest_possible_and_real_preview(self):
+        w=self.w
+        self.assertEqual((w.mod_size.value(),w.ex_value.value()),(1.0,1.0))
+        a=Body('A',cq.Workplane().box(40,30,20).val()).prepared();w.document.commit([a]);w.refresh();w.set_mode('mod')
+        self.assertEqual(w.mod_size.value(),1.0)
+        edge=[i for i,e in enumerate(a.shape.Edges()) if e.geomType()=='LINE' and abs(e.Center().z-10)<1e-6 and abs(e.Center().y+15)<1e-6][0]
+        w.mod_kind.setCurrentIndex(w.mod_kind.findData('chamfer'))
+        w._mod_select(a.id,{edge},False,False,mark=edge);w.mod_size.setValue(60)
+        w._timers['mod'].stop();w.update_mod_preview();self.preview()
+        end=time.monotonic()+90
+        while time.monotonic()<end and w.mod_size.value()>=60:
+            self.app.processEvents();time.sleep(.02)
+        used=w.mod_size.value()
+        self.assertTrue(0.01<=used<60,used);self.assertTrue(w.view.preview_items or w.override)
+        self.assertIn('największą możliwą',w.mod_status.text()) if w.view.preview_items else None
+        end=time.monotonic()+90
+        while time.monotonic()<end and not w.override:
+            self.app.processEvents();time.sleep(.02)
+        self.assertIn(a.id,w.override)
+        self.assertLess(w.override[a.id].shape.Volume(),a.shape.Volume())
+        w.apply_mod();self.wait();self.assertEqual(w.override,{})
+        self.assertLess(w.document.get(a.id).shape.Volume(),a.shape.Volume());self.assertTrue(k.is_valid(w.document.get(a.id).shape))
 
     def test_corner_vertex_is_blended_alone_and_face_double_click_selects_edges(self):
         w=self.w;a=Body('A',k.box(20,20,20)).prepared();w.document.commit([a]);w.refresh();w.set_mode('mod')

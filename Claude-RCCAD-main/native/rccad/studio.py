@@ -1097,7 +1097,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         strong.setStyleSheet('font-weight:700;font-size:13px;color:#000;')
         bar.addWidget(strong)
         bar.addWidget(QLabel('Odległość (mm)'))
-        self.ex_value = _spin(10, -1e5, 1e5, 3, 1.0)
+        self.ex_value = _spin(1, -1e5, 1e5, 3, 1.0)
         self.ex_value.setFixedWidth(105)
         bar.addWidget(self.ex_value)
         self.ex_target_label = QLabel('')
@@ -1106,7 +1106,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.ex_target_label.hide()
         self.ex_second_label = QLabel('Druga strona (mm)')
         bar.addWidget(self.ex_second_label)
-        self.ex_second = _spin(10, 0, 1e5, 3, 1.0)
+        self.ex_second = _spin(1, 0, 1e5, 3, 1.0)
         self.ex_second.setFixedWidth(105)
         bar.addWidget(self.ex_second)
         for text, cb in (('Zastosuj', self.apply_extrude), ('Zamknij', lambda: self.set_mode(None))):
@@ -1453,7 +1453,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.mod_panel, lay = self._panel(312, 'Edytuj bryłę', 'x_mod', 'Zaokrąglenie i fazowanie krawędzi', plain=True)
         self.mod_kind = ui.Segmented([('Zaokrąglij', 'fillet', 'fillet'), ('Fazuj', 'chamfer', 'chamfer')], 36)
         self._field(lay, 'Operacja', self.mod_kind)
-        self.mod_size = _spin(3, .01, 1e5, 3, .5)
+        self.mod_size = _spin(1, .01, 1e5, 3, .5)
         self.mod_size_pic = self._pic_field(lay, 'Promień zaokrąglenia (mm)', 'md_fillet', self.mod_size, 'Promień zaokrąglenia albo szerokość fazy.')
         self.mod_label = lay.itemAt(lay.count() - 2).widget()
         self.mod_status = _label('Kliknij krawędź lub narożnik; dwuklik w ścianę zaznacza cały jej obwód.', 'status')
@@ -2395,7 +2395,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.mod_panel.show()
             self.view.edge_mode = True
             self.mod_size.blockSignals(True)
-            self.mod_size.setValue(2.0)
+            self.mod_size.setValue(1.0)
             self.mod_size.blockSignals(False)
             self._mod_kind_changed()
             self.update_mod_status()
@@ -4176,6 +4176,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
     def view_clicked(self, x, y, shift, ctrl):
         if self.busy:
             return
+        if self.mode == 'mod' and self.override and self.mod_blend is None:       # realistyczny podgląd: kliknięcie wraca do bryły z numerami krawędzi sprzed fazy
+            self.override = {}
+            self.refresh()
         if self.section_picking:
             self.section_pick(x,y);return
         if self._lib_action is not None:
@@ -7619,7 +7622,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
     def _mod_reset_size(self):
         if not any(self.mod_vertices.values()) and not any(self.edges.values()):
             self.mod_size.blockSignals(True)
-            self.mod_size.setValue(2.0)
+            self.mod_size.setValue(1.0)
             self.mod_size.blockSignals(False)
 
     def _mod_vertex_select(self, bid, point, shift, ctrl):
@@ -7713,7 +7716,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             return
         if not any(self.edges.values()) and not any(self.mod_vertices.values()):
             self.mod_size.blockSignals(True)
-            self.mod_size.setValue(2.0)
+            self.mod_size.setValue(1.0)
             self.mod_size.blockSignals(False)
         nearest=min(ids,key=lambda i:body.shape.Edges()[i].distance(cq.Vertex.makeVertex(*map(float,hit[2]))))
         self.edges=dict(self.edges);self.edges[body.id]=set(self.edges.get(body.id,()))|ids
@@ -7777,6 +7780,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         if self.mod_blend is not None:
             self._mod_blend_preview()
             return
+        if self.override:             # poprzedni realistyczny podgląd jest nieaktualny - do czasu nowego działa szybki podgląd
+            self.override = {}
+            self.refresh()
         items = self._mod_items()
         if not items:
             self.cancel_previews()
@@ -7856,12 +7862,14 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 value, scope = value
             self._mod_show_scope(bid, ids, scope)
             if error or value is None:
-                self.view.set_preview_mesh(None)
                 earlier = kind == 'fillet' and not verts and any((i.get('op') or {}).get('type') == 'mod' and (i.get('op') or {}).get('id') == bid
                                                                 for i in self.document.infos()[0])
+                if not earlier:      # za duża wartość: ustaw największą możliwą zamiast wyłączać podgląd
+                    self._mod_clamp([(shape, None if verts else sorted(ids), points)], size, kind, sig, f'Zaznaczone {label}: {count}')
+                    return
+                self.view.set_preview_mesh(None)
                 self.mod_status.setText(f'Zaznaczone {label}: {count}\n' + (str(error) if verts and error else
-                                        'Podglądu nie da się policzyć osobno. Zastosuj policzy to zaokrąglenie razem z wcześniejszymi zaokrągleniami tej bryły.'
-                                        if earlier else 'Ta wartość jest za duża dla wybranych elementów.'))
+                                        'Podglądu nie da się policzyć osobno. Zastosuj policzy to zaokrąglenie razem z wcześniejszymi zaokrągleniami tej bryły.'))
                 return
             # tylko tworzona powierzchnia, ciepły fiolet, widoczna także przez jeszcze ostry narożnik bryły
             self.view.set_preview_mesh(value, color=MOD_PREVIEW, line_color=MOD_PREVIEW_LINE, width=2.2, on_top=True)
@@ -7963,9 +7971,58 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             if spec.get('next') and self.__dict__.get('_mod_spec') is spec:
                 spec['next'] = False
                 self._mod_spec_timer.start()
+                return
+            self._mod_show_real(spec)
         work.signals.done.connect(finished)
         work.signals.failed.connect(finished)
+        spec['work'] = work           # bez tej referencji zadanie jest usuwane przed dostarczeniem sygnału końca
         self.pool.start(work)
+
+    def _mod_show_real(self, spec):
+        """Realistyczny podgląd: gdy dokładny wynik całej bryły jest gotowy (a ustawienia się nie zmieniły), bryła pokazuje się
+        już z fazą / zaokrągleniem - zwykłym cieniowaniem i krawędziami - zamiast fioletowej nakładki."""
+        try:
+            if (self.mode != 'mod' or self.mod_blend is not None or self.__dict__.get('_mod_spec') is not spec
+                    or spec.get('error') is not None or not spec.get('result') or spec['key'] != self._mod_spec_key()):
+                return
+            bid = spec['key'][0]
+            body = self.document.get(bid)
+            shape, mesh = spec['result']
+            if body is None:
+                return
+            self.override = {bid: replace(body, shape=shape, mesh=mesh if mesh is not None else kernel.display_mesh(shape))}
+            self.view.set_preview_mesh(None)
+            self.view.set_auto_edges(None)
+            self.refresh()
+        except Exception:
+            self.override = {}
+
+    def _mod_clamp(self, jobs, size, kind, sig, text):
+        """Wartość za duża dla wybranych elementów: program szuka największej możliwej (w tle), ustawia ją w polu i pokazuje
+        podgląd dla niej - zamiast wyłączać podgląd z komunikatem."""
+        margin = max(4.0 * size, 2.0)
+
+        def compute():
+            return hist.background(hist.mod_clamped_preview, jobs, size, kind, margin)
+
+        def show(value, error):
+            if self.mode != 'mod' or getattr(self, '_mod_sig', None) != sig:
+                return
+            if error or value is None:
+                self.view.set_preview_mesh(None)
+                self.mod_status.setText(text + '\nTa wartość jest za duża i nie da się jej zmniejszyć do poprawnej.')
+                return
+            used, mesh = value
+            self.mod_size.blockSignals(True)
+            self.mod_size.setValue(float(used))
+            self.mod_size.blockSignals(False)
+            self.view.set_preview_mesh(mesh, color=MOD_PREVIEW, line_color=MOD_PREVIEW_LINE, width=2.2, on_top=True)
+            self.mod_status.setText(text + f'\nZa duża wartość - ustawiono największą możliwą: {used:g} mm.'.replace('.', ','))
+            self._place_mod_handle()
+            if len(jobs) == 1 and not jobs[0][2]:
+                self._mod_spec_timer.start()
+
+        self.run_preview('mod', compute, show)
 
     def _mod_multi_preview(self, items):
         """Podgląd dla kilku brył albo krawędzi i narożników naraz: liczony w procesie w tle, tylko nowe powierzchnie."""
@@ -7982,8 +8039,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             if self.mode != 'mod' or getattr(self, '_mod_sig', None) != sig:
                 return
             if error or value is None:
-                self.view.set_preview_mesh(None)
-                self.mod_status.setText(text + '\nTa wartość jest za duża dla wybranych elementów.')
+                self._mod_clamp(jobs, size, kind, sig, text)
                 return
             self.view.set_preview_mesh(value, color=MOD_PREVIEW, line_color=MOD_PREVIEW_LINE, width=2.2, on_top=True)
             self.mod_status.setText(text)
@@ -8027,6 +8083,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 self._tool_select([body.id])
                 return
             new, recipe = result
+            self.override = {}
             self.document.pending_op = recipe
             self.document.commit([new if b.id == body.id else b for b in self.document.bodies])
             self._tool_select([body.id])
@@ -10285,7 +10342,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.view.set_dims([*dims.view_items(bodies, self.selected), *extra])        # wymiary: purpurowe linie konstrukcyjne nad modelem
         bodies = [b for b in bodies if b.kind != 'cline']
         bodies = self.enc_view_bodies(bodies)          # Generator obudów: elementy w środku można ukryć w podglądzie
-        self.view.set_models(bodies, highlighted, self.edges)
+        self.view.set_models(bodies, highlighted, {i: e for i, e in self.edges.items() if i not in self.override})     # po zaokrągleniu numery krawędzi są inne
         self.view.set_threads({b.id: b.threads for b in bodies if b.threads and b.visible})   # gwinty: lekkie linie, bez geometrii
         if getattr(self, 'th_pick', None) is not None:
             alive = {b.id for b in bodies if b.visible}
