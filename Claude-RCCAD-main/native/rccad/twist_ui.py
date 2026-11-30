@@ -618,6 +618,10 @@ class TwistTools:
         if self._tx_rebuild is not None and self._tx_rebuild['id'] == self.tx_id:
             recipe['source'] = self._tx_rebuild['source']
             recipe['stack'] = list(self._tx_rebuild.get('stack') or [])
+        else:
+            members = [i for i in self._group_ids(self.tx_id) if (b := self.document.get(i)) is not None and b.kind == 'solid']
+            if len(members) > 1:
+                recipe['ids'] = [self.tx_id, *[i for i in members if i != self.tx_id]]      # połączone bryły skręcają się jak jedna
         return recipe
 
     # ---------- ponowna edycja (krok historii, dwuklik w bryłę, bryła z biblioteki) ----------
@@ -724,7 +728,7 @@ class TwistTools:
             self.document.pending_label = 'Skręcenie (TWIST)'
             self.document.pending_icon = 'twist'
             self.document.commit(bodies)
-            self.selected = [recipe['id']]
+            self.selected = list(recipe.get('ids') or [recipe['id']])
 
         self.run_operation('Skręcenie (TWIST)', build, apply, after=lambda: self.set_mode(None))
         cancel_op = getattr(self, '_cancel_op', None)

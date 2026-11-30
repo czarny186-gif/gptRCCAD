@@ -8450,6 +8450,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                           tface=hist.face_ref(tg['face'], tg['normal'], tg['point'], b.shape))
         if self.mode == 'mate' and getattr(self, 'mt_spin', 0.0):
             recipe['spin'] = float(self.mt_spin)
+        members = [i for i in self._group_ids(a.id) if (m := self.document.get(i)) is not None and m.kind in ('solid', 'mesh')]
+        if len(members) > 1:
+            recipe['ids'] = members        # połączone bryły / grupa przesuwają się razem z klikniętą
         return recipe
 
     def _mt_update(self):
@@ -8485,6 +8488,13 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             if body.mesh is None:
                 raise kernel.CadError('Brak siatki obiektu.')
             mesh = kernel.placed_mesh(body.mesh, matrix)
+            from .enclosure import merge_meshes
+            parts = [mesh]
+            for identifier in recipe.get('ids') or ():
+                other = next((b for b in bodies if b.id == identifier), None)
+                if other is not None and other.id != body.id and other.mesh is not None:
+                    parts.append(kernel.placed_mesh(other.mesh, matrix))
+            mesh = merge_meshes(parts) if len(parts) > 1 else mesh
         except kernel.CadError as exc:
             self.view.set_preview_mesh(None)
             self.mt_status[mode].setText(str(exc))
@@ -8567,7 +8577,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
 
         recipe = dict(type='mirror', id=body.id, normal=[float(c) for c in normal], origin=[float(c) for c in origin], keep=keep, join=join, out=uuid.uuid4().hex,
                       same_id=True)
-        targets = self._multi_targets(body.id, ('solid', 'sketch', 'mesh'))
+        targets = self._multi_targets(body.id, ('solid', 'sketch', 'mesh'), linked=True)
         if len(targets) > 1 and not any(self.document.get(i).kind == 'mesh' for i in targets):    # kilka zaznaczonych: każdy odbity względem tej samej płaszczyzny
             steps = [dict(recipe, id=i, join=join and self.document.get(i).kind == 'solid', out=uuid.uuid4().hex) for i in targets]
             self._run_multi('Odbicie lustrzane', 'mirror', steps, [st['out'] if keep and not st['join'] else st['id'] for st in steps])
@@ -9530,8 +9540,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             return
         if not join and self.pat_result.currentData() == 'group':
             recipe['group'] = uuid.uuid4().hex             # „jako jeden element”: oryginał i kopie w jednej grupie
-        targets = self._multi_targets(body.id, ('solid', 'sketch'))
-        if len(targets) > 1:          # kilka zaznaczonych: każdy powielony tak samo
+        targets = self._multi_targets(body.id, ('solid', 'sketch'), linked=True)
+        if len(targets) > 1:          # kilka zaznaczonych albo połączonych: każdy powielony tak samo
             steps = []
             for i in targets:
                 other = self.document.get(i)
@@ -10176,15 +10186,19 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.toast(f'Historia ma już {doc.history_length} kroków. Po {doc.MAX_UNDO} krokach najstarsze kroki będą usuwane - '
                        'jeśli chcesz je zachować, zapisz wariant w menu historii.', 12000)
 
-    def _multi_targets(self, primary, kinds=('solid',), exclude=()):
+    def _multi_targets(self, primary, kinds=('solid',), exclude=(), linked=False):
         """Obiekty, na których wykona się operacja: wskazany, a gdy jest wśród kilku zaznaczonych (na liście obiektów
-        albo na polu roboczym) - wszystkie zaznaczone odpowiedniego rodzaju (wskazany pierwszy)."""
+        albo na polu roboczym) - wszystkie zaznaczone odpowiedniego rodzaju (wskazany pierwszy). linked=True: także
+        pozostałe obiekty połączenia (Edycja → Połącz) i grupy wskazanego - złączone bryły ruszają się / odbijają razem."""
         if primary is None:
             return []
-        if primary not in self.selected or len(self.selected) < 2:
+        pool = list(self.selected) if primary in self.selected and len(self.selected) >= 2 else []
+        if linked:
+            pool = [*self._group_ids(primary), *[j for i in pool for j in self._group_ids(i)]]
+        if not pool:
             return [primary]
         out = [primary]
-        for i in self.selected:
+        for i in pool:
             body = self.document.get(i)
             if i != primary and i not in exclude and body is not None and body.kind in kinds and i not in out:
                 out.append(i)

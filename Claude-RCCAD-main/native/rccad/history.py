@@ -2660,6 +2660,8 @@ def run_twist(bodies, recipe, cancel=None):
     if body.kind != 'solid':
         raise kernel.CadError('TWIST skręca tylko bryły.')
     p = twist_params(recipe)
+    if len(recipe.get('ids') or ()) > 1:
+        return _twist_group(bodies, recipe, p, cancel)
     prev = (body.meta or {}).get('twist')
     if recipe.get('source'):
         source_text, stack = recipe['source'], list(recipe.get('stack') or [])
@@ -2690,6 +2692,29 @@ def run_twist(bodies, recipe, cancel=None):
     meta = dict(p, origin=[float(c) for c in origin], direction=[float(c) for c in direction],
                 source=source_text or twist_source(source), stack=stack)
     return _replace(bodies, replace(result, meta=dict(result.meta or {}, twist=meta)))
+
+
+def _twist_group(bodies, recipe, p, cancel):
+    """TWIST połączonych brył (Edycja → Połącz) / grupy: jedno pole skręcenia liczone dla wspólnego zasięgu wszystkich
+    brył (zakres, oś lokalna i zakotwiczenie dotyczą całości), a każda bryła skręcana tym samym polem - złączenia
+    zostają na swoich miejscach. Bryły skręcone wcześniej osobno nie są tu obsługiwane."""
+    from . import twist as tw
+    from . import twist_occ
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    members = [_body(bodies, i) for i in recipe['ids']]
+    for member in members:
+        if member.kind != 'solid':
+            raise kernel.CadError('TWIST skręca tylko bryły.')
+        if (member.meta or {}).get('twist'):
+            raise kernel.CadError('Jedna z połączonych brył jest już skręcona osobno. Rozłącz bryły albo cofnij tamto skręcenie.')
+    copies = [cq.Shape.cast(BRepBuilderAPI_Copy(m.shape.wrapped).Shape()) for m in members]
+    reference = cq.Compound.makeCompound(copies)
+    field = tw.field(p['axis'], reference, p['angle'], p['range_from'], p['range_to'], p['kind'], p['power'], p['anchor'])
+    out = list(bodies)
+    for member, source in zip(members, copies):
+        shape = twist_occ.twist_solid(source, field, p['tolerance'], cancel)
+        out = _replace(out, member.changed(shape))
+    return out
 
 
 def run_tilt(bodies, recipe):
@@ -2799,7 +2824,15 @@ def run_mate(bodies, recipe):
     """Dopasowanie / Wyrównanie: przesuwana bryła ustawiana względem ściany innej bryły (ściany odszukiwane na nowo, więc krok
     przeżywa zmianę wcześniejszych kroków). Sztywny ruch: zmienia się położenie kształtu, a siatka jest przesuwana."""
     body, matrix = mate_matrix(bodies, recipe)
-    return _replace(bodies, body.placed(apply_placement(body.shape, matrix), matrix))
+    out = _replace(bodies, body.placed(apply_placement(body.shape, matrix), matrix))
+    for identifier in recipe.get('ids') or ():        # połączone bryły (Edycja → Połącz) / grupa: ten sam ruch dla wszystkich
+        if identifier == body.id:
+            continue
+        if identifier == recipe.get('target'):
+            raise kernel.CadError('Ściana docelowa należy do przesuwanej grupy. Wybierz ścianę bryły spoza połączenia.')
+        other = _body(out, identifier)
+        out = _replace(out, other.placed(apply_placement(other.shape, matrix), matrix))
+    return out
 
 
 def run_mirror(bodies, recipe):

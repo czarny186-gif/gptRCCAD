@@ -3038,6 +3038,9 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(A.folder,B.folder);self.assertTrue(A.folder.startswith('Połączenie'))
         self.assertEqual(len([x for x in w.document.bodies if x.kind=='solid']),5)    # nie scalone
         self.assertEqual(sorted(w._group_ids(a.id)),sorted([a.id,b.id]))                # zaznaczają się razem
+        w.selected=[]
+        self.assertEqual(w._multi_targets(a.id),[a.id])                                  # bez linked i bez zaznaczenia: tylko wskazany
+        self.assertEqual(sorted(w._multi_targets(a.id,('solid',),linked=True)),sorted([a.id,b.id]))    # lustro / szyk / skręcenie biorą całe połączenie
         # przesunięcie jednej - jadą obie
         w.set_mode('move');w.select_transform_target(w.document.get(a.id));w.t_spins[2].setValue(5);w.apply_transform();self.wait()
         self.assertAlmostEqual(k.bounds(w.document.get(b.id).shape).zmin,5,5);self.assertAlmostEqual(k.bounds(w.document.get(a.id).shape).zmin,5,5)

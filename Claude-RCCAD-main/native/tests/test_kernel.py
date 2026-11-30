@@ -913,3 +913,46 @@ class OccLockTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertTrue(k.OCC_LOCK.acquire(blocking=False))
         k.OCC_LOCK.release()
+
+
+class LinkedGroupOperationTests(unittest.TestCase):
+    def _box(self, name, size, at):
+        return Body(name, cq.Workplane("XY").box(*size, centered=(False, False, False)).translate(at).val(), id=name)
+
+    def test_mate_moves_every_linked_body(self):
+        from rccad import history as hist
+        a, a2, b = self._box('a', (10, 10, 10), (0, 0, 0)), self._box('a2', (4, 4, 4), (12, 0, 0)), self._box('b', (10, 10, 10), (50, 0, 0))
+        fa = [f for f in a.shape.Faces() if abs(f.Center().z - 10) < 1e-6][0]
+        fb = [f for f in b.shape.Faces() if abs(f.Center().z) < 1e-6][0]
+        recipe = dict(type='mate', mode='mate', id='a', target='b', ids=['a', 'a2'],
+                      face=hist.face_ref(fa, tuple(hist.outward_normal(a.shape, fa)), tuple(fa.Center().toTuple()), a.shape),
+                      tface=hist.face_ref(fb, tuple(hist.outward_normal(b.shape, fb)), tuple(fb.Center().toTuple()), b.shape))
+        out = {x.id: x for x in hist.run_mate([a, a2, b], recipe)}
+        moved = out['a'].shape.BoundingBox().xmin - a.shape.BoundingBox().xmin
+        self.assertAlmostEqual(out['a2'].shape.BoundingBox().xmin - a2.shape.BoundingBox().xmin, moved, places=6)
+        self.assertAlmostEqual(out['a2'].shape.BoundingBox().zmin, -10.0, places=6)
+        self.assertAlmostEqual(out['b'].shape.BoundingBox().zmin, 0.0, places=6)
+
+    def test_mate_target_inside_group_is_refused(self):
+        from rccad import history as hist
+        a, b = self._box('a', (10, 10, 10), (0, 0, 0)), self._box('b', (10, 10, 10), (50, 0, 0))
+        fa = [f for f in a.shape.Faces() if abs(f.Center().z - 10) < 1e-6][0]
+        fb = [f for f in b.shape.Faces() if abs(f.Center().z) < 1e-6][0]
+        recipe = dict(type='mate', mode='mate', id='a', target='b', ids=['a', 'b'],
+                      face=hist.face_ref(fa, tuple(hist.outward_normal(a.shape, fa)), tuple(fa.Center().toTuple()), a.shape),
+                      tface=hist.face_ref(fb, tuple(hist.outward_normal(b.shape, fb)), tuple(fb.Center().toTuple()), b.shape))
+        with self.assertRaises(k.CadError):
+            hist.run_mate([a, b], recipe)
+
+    def test_twist_group_uses_one_field_for_all_bodies(self):
+        from rccad import history as hist
+        lo, hi = self._box('lo', (10, 10, 10), (-5, -5, 0)), self._box('hi', (10, 10, 10), (-5, -5, 10))
+        recipe = dict(type='twist', id='lo', ids=['lo', 'hi'], angle=90.0, axis=dict(kind='global', axis='Z', reverse=False),
+                      range_from=0.0, range_to=1.0, kind='linear', power=2.0, anchor='start', tolerance=0.05)
+        out = {x.id: x for x in hist.run_twist([lo, hi], recipe)}
+        for body in out.values():
+            self.assertTrue(k.is_valid(body.shape))
+        joint = [[f for f in out[i].shape.Faces() if abs(f.Center().z - 10) < .3 and f.Area() > 20] for i in ('lo', 'hi')]
+        self.assertEqual((len(joint[0]), len(joint[1])), (1, 1))                      # wspólna ściana styku zostaje wspólna
+        self.assertAlmostEqual(joint[0][0].Area(), joint[1][0].Area(), places=3)
+        self.assertAlmostEqual(out['hi'].shape.BoundingBox().zmax, 20.0, delta=0.5)

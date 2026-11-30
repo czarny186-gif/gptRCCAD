@@ -1,3 +1,11 @@
+# RCCAD Desktop 0.5.84 — Połączone bryły (Edycja → Połącz) w Dopasowaniu, Wyrównaniu, Twist, Lustrze i Szyku
+
+- **Błąd:** po Edycja → Połącz narzędzia Dopasowanie, Wyrównanie, Twist, Lustro i Szyk działały tylko na klikniętej bryle, a reszta połączenia zostawała na miejscu.
+- **Dopasowanie / Wyrównanie:** ta sama macierz położenia jest stosowana do wszystkich brył połączenia (podgląd pokazuje całość); ściana docelowa nie może należeć do przesuwanej grupy (komunikat).
+- **Lustro / Szyk:** operacja obejmuje wszystkie bryły połączenia (i grupy, np. szyk „jako jeden element”), jak przy kilku zaznaczonych bryłach.
+- **Twist:** jedno pole skręcenia liczone dla wspólnego zasięgu wszystkich połączonych brył, więc złączenia zostają na miejscu (test: wspólna ściana styku pozostaje wspólna).
+- Ograniczenia: podgląd na żywo okna Twist pokazuje jeszcze tylko klikniętą bryłę (wynik po Zastosuj obejmuje całe połączenie); połączone bryły skręcone wcześniej osobno trzeba rozłączyć; przy Szyku odstępy liczone względem rozmiaru każdej bryły osobno (jak przy wielu zaznaczonych).
+
 # RCCAD Desktop 0.5.83 — Awaria 0xc0000374: wspólna blokada siatkowania i serializacji kształtów
 
 - **Co pokazują logi (8 awarii):** zawsze ostatnie zdarzenia to podgląd wyciągnięcia i zadanie `_extrude_speculate` w tle, a w zrzutach pracuje wątek kolejki procesów (`_feed`), czasem wątek w kodzie natywnym. Wątek `_warm_history` w zrzutach to tylko śpiący świadek. Wynik 0.5.82 (kopie kształtów) nie wystarczył.
