@@ -857,3 +857,25 @@ class RepairInvalidFacesTests(unittest.TestCase):
         out = k.blend(plate, top, 0.8, 'chamfer')
         self.assertTrue(out.isValid())
         self.assertLess(out.Volume(), plate.Volume())
+
+
+class MicroJogTests(unittest.TestCase):
+    def _keyhole(self, arc_r=2.494):
+        import cadquery as cq
+        plate = cq.Workplane("XY").box(40, 40, 2, centered=(True, True, False)).val()
+        stem = cq.Workplane("XY").center(0, 5).rect(5, 10).extrude(2).val()
+        end = cq.Workplane("XY").center(0, 10).circle(arc_r).extrude(2).val()
+        return plate.cut(stem.fuse(end)).clean()
+
+    def test_heal_removes_micro_edges(self):
+        shape = self._keyhole()
+        before = sum(1 for e in shape.Edges() if e.Length() < k.TINY_EDGE)
+        healed = k.heal_micro_jogs(shape)
+        after = sum(1 for e in healed.Edges() if e.Length() < k.TINY_EDGE)
+        self.assertLessEqual(after, before)
+        self.assertTrue(k.is_valid(healed))
+        self.assertAlmostEqual(healed.Volume(), shape.Volume(), delta=1.0)
+
+    def test_clean_shape_untouched(self):
+        shape = self._keyhole(2.5)
+        self.assertIs(k.heal_micro_jogs(shape), shape)

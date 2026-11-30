@@ -773,6 +773,82 @@ def heal_steps(shape, tol=1e-3):
         return shape
 
 
+JOG_MAX = 0.02            # mm: uskok między łukiem a prostą styczną w granicach tej wartości to artefakt szkicu
+
+
+def heal_micro_jogs(shape, tol=JOG_MAX):
+    """Usuwa mikro-uskok między wklęsłym walcem (łuk otworu) a płaską ścianą, która powinna być do niego styczna
+    (np. łuk R 2,49 zamiast 2,50 na końcu trzonka otworu gruszkowego): bez tego faza / zaokrąglenie ma przy łuku
+    uskok, bo prosta i łuk są fazowane osobno. Materiał wystający w otwór (≤ tol) jest ścinany walcem o promieniu
+    stycznym do prostych. Gdy wynik byłby wadliwy albo zmieniłby bryłę więcej niż o ślad, zostaje kształt wejściowy."""
+    try:
+        if is_triangle_mesh(shape) or not shape.Solids():
+            return shape
+        volume = shape.Volume()
+        current = shape
+        for _ in range(8):
+            faces = current.Faces()
+            planes = [f for f in faces if f.geomType() == "PLANE" and f.Area() > 1.0]
+            done = False
+            for cf in faces:
+                if cf.geomType() != "CYLINDER" or cf.Area() < 0.5:
+                    continue
+                from OCP.BRepAdaptor import BRepAdaptor_Surface
+                cyl = BRepAdaptor_Surface(cf.wrapped).Cylinder()
+                ax = cyl.Axis()
+                p0 = np.array([ax.Location().X(), ax.Location().Y(), ax.Location().Z()])
+                d = np.array([ax.Direction().X(), ax.Direction().Y(), ax.Direction().Z()])
+                radius = cyl.Radius()
+                c = np.array(cf.Center().toTuple())
+                radial = c - p0 - d * float((c - p0) @ d)
+                if np.linalg.norm(radial) < 1e-9:
+                    continue
+                if float(np.array(cf.normalAt(cf.Center()).toTuple()) @ radial) > 0:
+                    continue                      # wypukły walec (wałek) - tylko wklęsłe ściany otworów
+                dists = []
+                for pf in planes:
+                    n = np.array(pf.normalAt().toTuple())
+                    if abs(float(n @ d)) > 1e-6:
+                        continue
+                    pc = np.array(pf.Center().toTuple())
+                    dist = abs(float((p0 - pc) @ n))
+                    if 1e-6 < dist - radius <= tol:
+                        dists.append(dist)
+                if not dists:
+                    continue
+                target = max(dists)
+                bb = cf.BoundingBox()
+                span = max(bb.xlen, bb.ylen, bb.zlen) + 2.0
+                z0 = float((np.array([bb.xmin, bb.ymin, bb.zmin]) - p0) @ d)
+                z1 = float((np.array([bb.xmax, bb.ymax, bb.zmax]) - p0) @ d)
+                lo, hi = (min(z0, z1) - 1.0, max(z0, z1) + 1.0)
+                base = cq.Vector(*(p0 + d * lo))
+                direction = cq.Vector(*d)
+                cylinder = cq.Solid.makeCylinder(target, hi - lo, base, direction)
+                # tylko po stronie łuku: półprzestrzeń z osią na brzegu
+                side = cq.Vector(*(radial / np.linalg.norm(radial)))
+                plane = cq.Plane(origin=cq.Vector(*p0), xDir=cq.Vector(*np.cross(d, radial / np.linalg.norm(radial))), normal=side)
+                half = cq.Solid.extrudeLinear(
+                    cq.Face.makeFromWires(cq.Wire.makePolygon([
+                        plane.toWorldCoords((-span, lo - 1, 0)), plane.toWorldCoords((span, lo - 1, 0)),
+                        plane.toWorldCoords((span, hi + 1, 0)), plane.toWorldCoords((-span, hi + 1, 0))], close=True)),
+                    side * span)
+                tool = cylinder.intersect(half)
+                result = current.cut(tool).clean()
+                if not result.isValid() or len(result.Solids()) != len(current.Solids()) or len(result.Faces()) > len(current.Faces()):
+                    continue
+                current = result
+                done = True
+                break
+            if not done:
+                break
+        if current is shape or abs(current.Volume() - volume) > 1e-3 * max(volume, 1.0):
+            return shape
+        return current
+    except Exception:
+        return shape
+
+
 def boolean(operation, base, tools):
     if not tools:
         raise CadError("Wybierz co najmniej dwie bryły w drzewie modelu.")
@@ -1215,7 +1291,7 @@ def _check_blend(before, result, mk, edges, size, kind):
     return [cq.Face(f) for f in generated]
 
 
-def blend_full(shape, indices, size, kind='fillet'):
+def _blend_full_raw(shape, indices, size, kind='fillet'):
     """Zaokrąglenie / faza wskazanych krawędzi: (bryła, nowe ściany, wszystkie krawędzie objęte operacją).
     Krawędzie rozpoznawane przez tożsamość topologiczną w bieżącej bryle; wszystkie krawędzie jednej bryły liczone
     razem (wspólne narożniki). Przy niepowodzeniu - BlendError z krawędziami konturu, na którym OpenCascade się zatrzymał."""
@@ -1246,6 +1322,41 @@ def blend_full(shape, indices, size, kind='fillet'):
     result = cq.Shape.cast(mk.Shape())
     made = _check_blend(shape, result, mk, [edges[i] for c in contours for i in c] or selected, size, kind)
     return result, made, {i for c in contours for i in c} | set(ids)
+
+
+def _remap_edges(old, indices, new, tol=0.02):
+    """Numery krawędzi z `old` odnalezione w `new` po położeniu środka (krawędzie, które zniknęły, są pomijane)."""
+    olds, news = old.Edges(), new.Edges()
+    mids = np.array([e.positionAt(0.5).toTuple() for e in news]) if news else np.zeros((0, 3))
+    out = set()
+    for i in indices:
+        e = olds[i]
+        if e.Length() < TINY_EDGE or not len(mids):
+            continue
+        d = np.linalg.norm(mids - np.array(e.positionAt(0.5).toTuple()), axis=1)
+        j = int(np.argmin(d))
+        if d[j] < tol and abs(news[j].Length() - e.Length()) < max(tol * 5, 0.02 * e.Length()):
+            out.add(j)
+    return sorted(out)
+
+
+def blend_full(shape, indices, size, kind='fillet'):
+    """Jak `_blend_full_raw`, ale gdy kontur zawiera mikro-krawędzie (uskok łuk / prosta w otworze gruszkowym), najpierw
+    usuwa uskok (`heal_micro_jogs`), żeby faza lub zaokrąglenie szły równo wokół całego otworu."""
+    try:
+        ids = sorted(set(indices))
+        if ids and all(0 <= i < len(shape.Edges()) for i in ids) and with_tiny_wires(shape, ids) != ids:
+            healed = heal_micro_jogs(shape)
+            if healed is not shape:
+                mapped = _remap_edges(shape, with_tiny_wires(shape, ids), healed)
+                if mapped:
+                    result, made, scope = _blend_full_raw(healed, mapped, size, kind)
+                    return result, made, set(ids)
+    except CadError:
+        pass
+    except Exception:
+        pass
+    return _blend_full_raw(shape, indices, size, kind)
 
 
 def blend(shape, indices, size, kind="fillet"):

@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.81 — Faza otworu gruszkowego bez uskoku przy łuku
+
+- **Błąd:** na końcu trzonka otworu gruszkowego faza łuku nie schodziła się z fazą prostych boków (uskok). Przyczyna: łuk R 2,49 zamiast stycznego R 2,50 - uskok 0,006 mm z mikro-ścianami, przez co płaska faza wychodziła 1 mm w obszar łuku.
+- **Poprawka:** przed fazą / zaokrągleniem konturu z mikro-krawędziami program ścina wystający materiał (<= 0,02 mm) walcem stycznym do prostych (`heal_micro_jogs`). Na pliku użytkownika: mikro-krawędzie 8 -> 0, zmiana objętości 0,23 mm³, faza ciągła wokół całego otworu. Bryła bez takiego uskoku pozostaje nietknięta.
+- Uwaga: istniejąca już sfazowana bryła (0974e018) nie zmienia się sama - fazę trzeba zrobić ponownie na bryle przed fazowaniem.
+
 # RCCAD Desktop 0.5.80 — Niepoprawna bryła po fazowaniu otworu: ostrzejsza kontrola wyniku i naprawa przy imporcie STEP
 
 - **Błąd w pliku STEP użytkownika:** program wczytuje plik, ale bryła jest niepoprawna (BRepCheck) - jedna ściana walcowa ma pole 0 i jest „nieorientowalna" (UnorientableShape), a przez nią ramka bryły rośnie o 6 mm poza model (z = -5,75) i objętość jest błędna (35 616 mm³ zamiast ok. 34 940). Ściana leży na otworze gruszkowym w płycie 2 mm, ma wysokość zerową: faza 1 mm od góry i 1 mm od dołu zużywają całą ścianę materiału, a OpenCascade zostawia z niej zdegenerowany kawałek.
