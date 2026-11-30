@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.82 — Awaria 0xc0000374 (uszkodzona sterta): kształty do procesów liczących idą jako prywatne kopie
+
+- **Diagnoza z crash.log (6 awarii z 0.5.7x-0.5.80):** w każdym zrzucie działa zadanie `_warm_history` (przeliczanie siatek historii w tle) oraz wątki `_feed` kolejek procesów liczących, a jeden wątek jest w kodzie natywnym. Kształty wysyłane do procesów są serializowane w wątku `_feed`, gdy okno może w tym samym czasie siatkować te same (wspólne z historią) ściany - OpenCascade podmienia i zwalnia triangulację, a serializacja ją czyta po zwolnieniu.
+- **Poprawka:** każdy kształt trafiający do procesu liczącego (`workers._detach`) jest najpierw kopiowany bez siatki w wątku wołającym, więc `_feed` serializuje prywatną kopię. Dotyczy wszystkich wysyłek (siatki, zadania powiązane z procesem, wsady).
+- Ograniczenie: to najlepsza zgodna z zrzutami hipoteza, której nie udało się odtworzyć na Linuksie; jeśli awaria wróci, potrzebny będzie nowy crash.log z 0.5.82.
+
 # RCCAD Desktop 0.5.81 — Faza otworu gruszkowego bez uskoku przy łuku
 
 - **Błąd:** na końcu trzonka otworu gruszkowego faza łuku nie schodziła się z fazą prostych boków (uskok). Przyczyna: łuk R 2,49 zamiast stycznego R 2,50 - uskok 0,006 mm z mikro-ścianami, przez co płaska faza wychodziła 1 mm w obszar łuku.

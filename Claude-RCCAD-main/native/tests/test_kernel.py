@@ -879,3 +879,14 @@ class MicroJogTests(unittest.TestCase):
     def test_clean_shape_untouched(self):
         shape = self._keyhole(2.5)
         self.assertIs(k.heal_micro_jogs(shape), shape)
+
+
+class DetachTests(unittest.TestCase):
+    def test_detach_copies_shapes_without_mesh(self):
+        from rccad import workers
+        box = cq.Workplane("XY").box(1, 2, 3).val()
+        k.display_mesh(box)
+        out = workers._detach(([box], 5, "x"))
+        self.assertIsNot(out[0][0].wrapped, box.wrapped)
+        self.assertEqual((out[1], out[2]), (5, "x"))
+        self.assertAlmostEqual(out[0][0].Volume(), 6.0)

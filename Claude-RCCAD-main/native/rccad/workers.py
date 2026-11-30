@@ -71,6 +71,23 @@ def _ping():
     return os.getpid()
 
 
+def _detach(value):
+    """Kształty przekazywane do procesów liczących są serializowane w osobnym wątku kolejki (multiprocessing `_feed`), a okno
+    w tym czasie może siatkować te same ściany (BRepMesh podmienia i zwalnia triangulację wspólnych ścian) - użycie po zwolnieniu
+    kończyło się błędem sterty 0xc0000374. Do kolejki idzie więc prywatna kopia bez siatki, wykonana od razu w wątku wołającym."""
+    import cadquery as cq
+    if isinstance(value, cq.Shape):
+        try:
+            return value.copy(mesh=False)
+        except Exception:
+            return value
+    if isinstance(value, tuple):
+        return tuple(_detach(v) for v in value)
+    if isinstance(value, list):
+        return [_detach(v) for v in value]
+    return value
+
+
 def _mesh_job(shape, tolerance, solid, coarse=False):
     """W procesie liczącym: sprawdzenie bryły i siatka do wyświetlania. Zwraca (siatka, None) albo (None, komunikat błędu)."""
     import cadquery as cq
@@ -244,7 +261,7 @@ def call_guarded(key, function, *args, timeout=60.0):
     gen = _abort_gen
     pool = _pool_for(key) if key is not None else _next_pool()
     try:
-        return pool.submit(function, *args).result(timeout=float(timeout))
+        return pool.submit(function, *_detach(args)).result(timeout=float(timeout))
     except kernel.CadError:
         raise
     except Timeout as exc:
@@ -269,7 +286,7 @@ def call_affine(key, function, *args):
     from . import kernel
     gen = _abort_gen
     try:
-        future = _pool_for(key).submit(function, *args)
+        future = _pool_for(key).submit(function, *_detach(args))
         return future.result(timeout=TIMEOUT)
     except kernel.CadError:
         raise
@@ -310,7 +327,7 @@ def call_any(function, *args):
     from . import kernel
     gen = _abort_gen
     try:
-        return _next_pool().submit(function, *args).result(timeout=TIMEOUT)
+        return _next_pool().submit(function, *_detach(args)).result(timeout=TIMEOUT)
     except kernel.CadError:
         raise
     except Exception as exc:
@@ -322,7 +339,7 @@ def submit_affine(key, function, *args):
     if not ready():
         return None
     try:
-        return _pool_for(key).submit(function, *args)
+        return _pool_for(key).submit(function, *_detach(args))
     except Exception:
         return None
 
@@ -335,7 +352,7 @@ def run_affine(jobs):
     from . import kernel
     gen = _abort_gen
     try:
-        futures = [_pool_for(key).submit(function, *args) for key, function, args in jobs]
+        futures = [_pool_for(key).submit(function, *_detach(args)) for key, function, args in jobs]
     except Exception:
         _broken()
         return None
@@ -361,7 +378,7 @@ def fine_meshes(shapes):
         out = []
         for shape in shapes:
             try:
-                out.append(_mesh_pool.submit(_mesh_job, shape, .12, False, False).result(timeout=TIMEOUT)[0])
+                out.append(_mesh_pool.submit(_mesh_job, _detach(shape), .12, False, False).result(timeout=TIMEOUT)[0])
             except Exception:
                 out.append(None)
         return out
@@ -402,7 +419,7 @@ def mesh_many(items, tolerance=.12, coarse=False, on_result=None, local=True):
         shape, solid = item
         pool = _next_pool()
         try:
-            future = pool.submit(_mesh_job, shape, tolerance, solid, coarse) if pool else None
+            future = pool.submit(_mesh_job, _detach(shape), tolerance, solid, coarse) if pool else None
         except Exception:
             future = None
         queued.append((item, future))
