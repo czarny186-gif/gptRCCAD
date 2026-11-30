@@ -78,7 +78,9 @@ def _detach(value):
     import cadquery as cq
     if isinstance(value, cq.Shape):
         try:
-            return value.copy(mesh=False)
+            from . import kernel
+            with kernel.OCC_LOCK:
+                return value.copy(mesh=False)
         except Exception:
             return value
     if isinstance(value, tuple):
@@ -465,7 +467,8 @@ def _mesh_local(shape, solid, tolerance, coarse):
         # siatkowanie dopisuje dane do ścian kształtu: w wątku w tle liczy się na kopii, bo ten sam kształt może w tej chwili
         # czytać i siatkować okno (równoległy zapis do tych samych ścian psuje stertę pamięci)
         try:
-            shape = shape.copy()
+            with kernel.OCC_LOCK:
+                shape = shape.copy()
         except Exception:
             pass
     try:

@@ -133,6 +133,10 @@ def _valid_with_heavy_faces(shape, heavy):
     return _free_edges(cq.Shape.cast(shape.wrapped) if not hasattr(shape, 'Faces') else shape) == 0
 
 
+OCC_LOCK = threading.RLock()     # siatkowanie (zapis triangulacji i reprezentacji krawędzi) i serializacja / kopiowanie tych samych kształtów
+                                 # w różnych wątkach nie mogą się nakładać: odczyt list reprezentacji krawędzi w trakcie ich zmiany = błąd sterty
+
+
 def _brep_bytes(shape):
     """Kształt jako tekstowy BREP bez siatki (przesyłanie do procesów liczących). Zapis binarny cadquery (BinTools) nie
     odczytuje niektórych krawędzi blach („UnExpected BRep_PointRepresentation”) - BREP tekstowy czyta wszystko."""
@@ -140,7 +144,8 @@ def _brep_bytes(shape):
     from OCP.BRepTools import BRepTools
     from OCP.TopTools import TopTools_FormatVersion
     buffer = io.BytesIO()
-    BRepTools.Write_s(shape.wrapped, buffer, False, False, TopTools_FormatVersion.TopTools_FormatVersion_VERSION_1)
+    with OCC_LOCK:
+        BRepTools.Write_s(shape.wrapped, buffer, False, False, TopTools_FormatVersion.TopTools_FormatVersion_VERSION_1)
     return buffer.getvalue()
 
 
@@ -2263,26 +2268,29 @@ def display_mesh(shape, tolerance=.12, angular=None, coarse=False):
         return triangle_mesh_display(shape)
     if threading.current_thread() is not threading.main_thread() and not shape.isNull():
         try:
-            shape = shape.copy()        # siatkowanie zapisuje w ścianach kształtu: w tle na kopii, bo okno może go w tym czasie używać
+            with OCC_LOCK:
+                shape = shape.copy()        # siatkowanie zapisuje w ścianach kształtu: w tle na kopii, bo okno może go w tym czasie używać
         except Exception:
             pass
     if coarse:
         tolerance, angular = COARSE
     elif angular is None:
         angular = PREVIEW_ANGLE if tolerance >= .25 else FINE_ANGLE
-    mesh_parallel(shape, tolerance, angular)
-    fast = None
-    try:
-        fast = _fast_triangles(shape)
-    except Exception:
+    import contextlib
+    with (OCC_LOCK if threading.current_thread() is threading.main_thread() else contextlib.nullcontext()):
+        mesh_parallel(shape, tolerance, angular)
         fast = None
-    face_ids=None
-    if fast is None:
-        vertices, triangles = shape.tessellate(tolerance, angular)
-        vertices = np.asarray([v.toTuple() for v in vertices], dtype=np.float32).reshape(-1, 3)
-        triangles = np.asarray(triangles, dtype=np.uint32).reshape(-1, 3)
-    else:
-        vertices, triangles, face_ids = fast
+        try:
+            fast = _fast_triangles(shape)
+        except Exception:
+            fast = None
+        face_ids=None
+        if fast is None:
+            vertices, triangles = shape.tessellate(tolerance, angular)
+            vertices = np.asarray([v.toTuple() for v in vertices], dtype=np.float32).reshape(-1, 3)
+            triangles = np.asarray(triangles, dtype=np.uint32).reshape(-1, 3)
+        else:
+            vertices, triangles, face_ids = fast
     from OCP.TopExp import TopExp
     from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE

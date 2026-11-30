@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.83 — Awaria 0xc0000374: wspólna blokada siatkowania i serializacji kształtów
+
+- **Co pokazują logi (8 awarii):** zawsze ostatnie zdarzenia to podgląd wyciągnięcia i zadanie `_extrude_speculate` w tle, a w zrzutach pracuje wątek kolejki procesów (`_feed`), czasem wątek w kodzie natywnym. Wątek `_warm_history` w zrzutach to tylko śpiący świadek. Wynik 0.5.82 (kopie kształtów) nie wystarczył.
+- **Hipoteza:** wątek w tle serializuje (zapis BREP / kopia) kształt, który okno w tej samej chwili siatkuje - siatkowanie zmienia listy reprezentacji krawędzi i triangulacje wspólnych ścian, a odczyt w trakcie zmiany kończy się błędem sterty.
+- **Poprawka:** `kernel.OCC_LOCK` - siatkowanie w wątku okna, zapis BREP, kopie kształtów dla procesów i siatkowanie na kopii w tle nie mogą się nakładać. Koszt: okno może chwilę poczekać, gdy w tle trwa serializacja dużego kształtu.
+- Ograniczenie: awarii nie udało się odtworzyć poza Windows; jeśli wróci, potrzebny nowy crash.log z 0.5.83.
+
 # RCCAD Desktop 0.5.82 — Awaria 0xc0000374 (uszkodzona sterta): kształty do procesów liczących idą jako prywatne kopie
 
 - **Diagnoza z crash.log (6 awarii z 0.5.7x-0.5.80):** w każdym zrzucie działa zadanie `_warm_history` (przeliczanie siatek historii w tle) oraz wątki `_feed` kolejek procesów liczących, a jeden wątek jest w kodzie natywnym. Kształty wysyłane do procesów są serializowane w wątku `_feed`, gdy okno może w tym samym czasie siatkować te same (wspólne z historią) ściany - OpenCascade podmienia i zwalnia triangulację, a serializacja ją czyta po zwolnieniu.

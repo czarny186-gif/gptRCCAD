@@ -890,3 +890,26 @@ class DetachTests(unittest.TestCase):
         self.assertIsNot(out[0][0].wrapped, box.wrapped)
         self.assertEqual((out[1], out[2]), (5, "x"))
         self.assertAlmostEqual(out[0][0].Volume(), 6.0)
+
+
+class OccLockTests(unittest.TestCase):
+    def test_lock_serializes_mesh_and_serialization(self):
+        import threading
+        box = cq.Workplane("XY").box(2, 2, 2).val()
+        errors = []
+
+        def serialize():
+            try:
+                for _ in range(40):
+                    k._brep_bytes(box)
+            except Exception as exc:
+                errors.append(exc)
+
+        t = threading.Thread(target=serialize)
+        t.start()
+        for _ in range(40):
+            k.display_mesh(box)
+        t.join()
+        self.assertEqual(errors, [])
+        self.assertTrue(k.OCC_LOCK.acquire(blocking=False))
+        k.OCC_LOCK.release()
