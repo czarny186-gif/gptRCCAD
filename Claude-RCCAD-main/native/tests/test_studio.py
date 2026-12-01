@@ -7363,6 +7363,26 @@ class StudioTests(unittest.TestCase):
         again=hist.run_recipe(w.document.states()[-2][0],info['op']);self.assertEqual(len(again),3)
 
     # 0.4.58: szkic pod kursorem podświetlony, cięcie jedną linią (także kończącą się na bryle)
+    # 0.5.88: Przetnij bryłę z łącznikami - męska / żeńska strona, rodzaje, ilość i luz do druku 3D
+    def test_split_with_joints_male_female_and_printing_clearance(self):
+        w=self.w;box=Body('Pudełko',k.box(80,50,30)).prepared();w.document.commit([box]);w.refresh()
+        vols={}
+        for clear in (0.0,.4):
+            w.undo() if len(w.document.bodies)>1 else None;self.wait()
+            w.set_mode('split');w.sp_id=box.id;w.sp_method.setCurrentIndex(0);w.sp_plane.setCurrentIndex(0)
+            self.assertTrue(w.sp_joint.isEnabled());w.sp_joint.setChecked(True);self.assertTrue(w.sp_joint_box.isVisibleTo(w.sp_panel))
+            w.sp_jkind.setCurrentIndex(w.sp_jkind.findData('pin'));w.sp_jmale.setCurrentIndex(0);w.sp_jcount.setValue(3)
+            w.sp_jprint.setChecked(clear>0);w.sp_jclear.setValue(clear or .2)
+            r=w._split_recipe();self.assertEqual(r['joint']['count'],3);self.assertEqual(r['joint']['male'],1)
+            w.apply_split();self.wait()
+            solids=[b for b in w.document.bodies if b.kind=='solid'];self.assertEqual(len(solids),2)
+            self.assertTrue(all(b.shape.isValid() for b in solids))
+            vols[clear]=sorted(b.shape.Volume() for b in solids)
+            w.set_mode(None)
+        self.assertGreater(vols[0.0][1],40000+1);self.assertGreater(sum(vols[.4]),0)
+        self.assertLess(sum(vols[.4]),sum(vols[0.0])-1)            # luz: gniazda większe od bolców - mniej materiału
+        w.set_mode('split');w.sp_method.setCurrentIndex(w.sp_method.findData('sketch'));self.assertFalse(w.sp_joint.isEnabled())
+
     def test_split_sketch_hover_and_single_line(self):
         w=self.w;a=Body('Kostka',k.box(40,20,10)).prepared()
         top=k.Frame((0,0,10),(1,0,0),(0,0,1))

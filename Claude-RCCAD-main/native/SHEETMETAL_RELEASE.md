@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.88 — Łączniki w „Przetnij bryłę”, przerywanie zbędnych obliczeń
+
+- **Przetnij bryłę → Łączniki** (cięcie płaszczyzną / ścianą, „Obie części”): kołek okrągły, czop kwadratowy i sześciokątny, wpust prostokątny, jaskółczy ogon, osobny kołek (gniazda w obu częściach). Ilość i rozmiar – Auto (z kształtu przekroju) albo ręcznie; wybór strony męskiej (bolec) i żeńskiej (gniazdo); „Dopasuj luz do druku 3D” powiększa gniazda o luz. Podgląd na żywo.
+- **Rysunek techniczny**: zamknięcie okna albo zmiana ustawień przerywa liczenie rzutów w tle; te same ustawienia nie liczą się drugi raz; przy otwartym rysunku nie ruszają przygotowania „na zapas” (siatki historii, rozwinięcia blach).
+- **Esc / Anuluj** przy operacji liczonej w procesach naprawdę przerywa liczenie (procesy startują od nowa), zamiast dokańczać je w tle.
+
 # RCCAD Desktop 0.5.87 — Szybki rysunek z STL, gwinty spożywcze, Dopasowanie walców, poprawka szkicu
 
 - **Rysunek z STL**: rzut siatki liczony na buforze id/głębi (szybki), linie łączone w długie polilinie (setki zamiast dziesiątek tysięcy odcinków) – edytor rysunku przestaje się zawieszać.

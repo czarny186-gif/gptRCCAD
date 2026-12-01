@@ -1534,6 +1534,44 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         for b, tip in zip(self.sp_keep._buttons, ('Obie części zostają jako osobne bryły', 'Zostaje tylko zielona część (z podglądu)', 'Zostaje tylko pomarańczowa część (z podglądu)')):
             b.setToolTip(tip)
         self._field(lay, 'Zostaw', self.sp_keep)
+        # łączniki między częściami (tylko cięcie płaszczyzną / ścianą)
+        from . import joints as jn
+        self.sp_joint = QCheckBox('Połącz części łącznikami')
+        self.sp_joint.setToolTip('Na powierzchni cięcia powstają łączniki: po jednej stronie bolec / czop / wpust, po drugiej pasujące gniazdo. '
+                                 'Działa przy cięciu płaszczyzną albo ścianą i opcji „Obie części”.')
+        lay.addWidget(self.sp_joint)
+        self.sp_joint_box = QWidget()
+        box = QVBoxLayout(self.sp_joint_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        self.sp_jkind = QComboBox()
+        for key, title in jn.KINDS:
+            self.sp_jkind.addItem(title, key)
+        self._field(box, 'Rodzaj łącznika', self.sp_jkind)
+        self.sp_jmale = ui.Segmented([('Bolec: zielona', 1, 'sp_male1'), ('Bolec: pomarańczowa', 2, 'sp_male2')], 30)
+        self.sp_jmale.setToolTip('Strona męska (wystający bolec / czop) - druga strona dostaje gniazdo (żeńska).')
+        self._field(box, 'Strona męska (bolec)', self.sp_jmale)
+        self.sp_jcount = _spin(0, 0, 40, 0, 1)
+        self.sp_jcount.setSpecialValueText('Auto')
+        self.sp_jcount.setToolTip('Liczba łączników na powierzchni cięcia. Auto: dobierana z pola przekroju (paski: do 3).')
+        self._field(box, 'Ilość łączników', self.sp_jcount)
+        self.sp_jsize = _spin(0, 0, 100, 2, .5)
+        self.sp_jsize.setSpecialValueText('Auto')
+        self.sp_jsize.setToolTip('Średnica / szerokość łącznika (mm). Auto: dopasowana do przekroju.')
+        self._field(box, 'Rozmiar (mm)', self.sp_jsize)
+        self.sp_jdepth = _spin(0, 0, 100, 2, .5)
+        self.sp_jdepth.setSpecialValueText('Auto')
+        self.sp_jdepth.setToolTip('Wysokość bolca / głębokość gniazda (mm). Auto: ok. 1.2 × rozmiar, nie więcej niż 60% grubości części.')
+        self._field(box, 'Głębokość (mm)', self.sp_jdepth)
+        self.sp_jprint = QCheckBox('Dopasuj luz do druku 3D')
+        self.sp_jprint.setChecked(True)
+        self.sp_jprint.setToolTip('Gniazdo jest większe o luz z każdej strony, żeby części dały się złożyć po wydruku.')
+        box.addWidget(self.sp_jprint)
+        self.sp_jclear = _spin(.2, 0, 1.5, 2, .05)
+        self.sp_jclear.setToolTip('Luz (mm) na stronę. FDM: 0.15-0.3, żywica: 0.05-0.15.')
+        self._field(box, 'Luz (mm)', self.sp_jclear)
+        lay.addWidget(self.sp_joint_box)
+        self.sp_joint_box.hide()
         self.sp_status = _label('', 'status')
         lay.addWidget(self.sp_status)
         reset = QPushButton('Zmień bryłę')
@@ -1544,6 +1582,12 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.sp_plane.currentIndexChanged.connect(lambda *_: self.update_split_status())
         self.sp_offset.valueChanged.connect(lambda *_: (self._place_split_handle(), self._timers['split'].start()))
         self.sp_keep.currentIndexChanged.connect(lambda *_: self._timers['split'].start())
+        self.sp_joint.toggled.connect(lambda *_: (self._split_joint_ui(), self._timers['split'].start()))
+        for w in (self.sp_jkind, self.sp_jmale):
+            w.currentIndexChanged.connect(lambda *_: self._timers['split'].start())
+        for w in (self.sp_jcount, self.sp_jsize, self.sp_jdepth, self.sp_jclear):
+            w.valueChanged.connect(lambda *_: self._timers['split'].start())
+        self.sp_jprint.toggled.connect(lambda *_: (self.sp_jclear.setEnabled(self.sp_jprint.isChecked()), self._timers['split'].start()))
 
         # --- dopasowanie i wyrównanie: ściana przesuwanej bryły względem ściany innej bryły ---
         self.mt_pick = {}
@@ -8194,7 +8238,16 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.view.set_handles([])
         self.update_split_status()
 
+    def _split_joint_ui(self):
+        """Pola łączników widoczne tylko przy włączonej opcji; łączniki działają dla cięcia płaszczyzną / ścianą."""
+        usable = self.sp_method.currentData() in ('plane', 'face')
+        self.sp_joint.setEnabled(usable)
+        self.sp_joint_box.setVisible(usable and self.sp_joint.isChecked())
+        if self.sp_panel.isVisible():
+            self.sp_panel.adjustSize()
+
     def _split_method_changed(self):
+        self._split_joint_ui()
         method = self.sp_method.currentData()
         self.sp_ref = None
         self.sp_plane_box.setVisible(method == 'plane')
@@ -8292,6 +8345,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             recipe.update(normal=self.sp_ref['normal'], origin=self.sp_ref['origin'], offset=float(self.sp_offset.value()))
         else:
             recipe.update(tool=self.sp_ref['tool'])
+        if self.sp_joint.isChecked() and method in ('plane', 'face') and recipe['keep'] == 'both':
+            recipe['joint'] = dict(enabled=True, kind=self.sp_jkind.currentData(), male=int(self.sp_jmale.currentData()), count=int(self.sp_jcount.value()),
+                                   size=float(self.sp_jsize.value()), depth=float(self.sp_jdepth.value()), printing=self.sp_jprint.isChecked(),
+                                   clearance=float(self.sp_jclear.value()))
         return recipe
 
     def update_split_status(self):
@@ -10981,16 +11038,22 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         doc.bodies = doc.meshed(bodies)
         self.refresh()
 
+    @staticmethod
+    def _drawing_open():
+        """Czy jest otwarte okno rysunku technicznego - wtedy przygotowania „na zapas” nie ruszają (nie zabierają mu procesora)."""
+        from .drawing_window import DrawingWindow
+        return any(isinstance(w, DrawingWindow) and w.isVisible() for w in QApplication.topLevelWidgets())
+
     def _warm_history(self):
         """Gdy nic się nie dzieje: siatki brył z pozostałych kroków historii liczą się w tle (przeskok potem bez czekania)."""
-        if getattr(self, '_warming_history', False):
+        if getattr(self, '_warming_history', False) or self._drawing_open():
             return
         from . import workers
         doc = self.document
         if self.busy or len(doc.infos()[0]) < 3 or not workers.ready():      # siatki liczą procesy liczące, okno tylko czeka
             return
         self._warming_history = True
-        alive = lambda: self.document is doc and not self.busy
+        alive = lambda: self.document is doc and not self.busy and not self._drawing_open()
 
         def work():
             # po kawałku, z przerwami i tylko gdy nie pracujesz (mysz / klawiatura) - bez ciągłego obciążenia wszystkich rdzeni
@@ -11039,6 +11102,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             state['cancelled'] = True
             if work.job is not None:
                 work.job.discarded = True
+            from . import workers
+            if workers.pending():
+                workers.abort()               # liczenie w procesach naprawdę się przerywa (procesy startują od nowa), nie dobiega w tle
             finish()
             self.toast('Anulowano - model pozostał bez zmian.', 3000)
             self.refresh()
@@ -11081,7 +11147,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
 
     def _warm_sheets(self):
         """Rozwinięcia blach liczone w tle, gdy nic się nie dzieje - kliknięcie Rozłóż / Zegnij jest potem prawie natychmiastowe."""
-        if self.busy:
+        if self.busy or self._drawing_open():
             self._warm_timer.start()
             return
         for body in self.document.bodies:

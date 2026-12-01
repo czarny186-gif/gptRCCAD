@@ -2969,18 +2969,33 @@ def split_shapes(bodies, recipe):
     raise kernel.CadError('Nieznana metoda przecięcia.')
 
 
+def _joint_spec(recipe):
+    from . import joints
+    return joints.spec_of(recipe)
+
+
 def run_split(bodies, recipe):
     """Przetnij bryłę: części stają się osobnymi bryłami (największa zachowuje identyfikator). keep: 'both' albo strona 1 / 2.
     Użyty szkic wygasa; bryła-narzędzie zostaje."""
     body = _body(bodies, recipe['id'])
     keep = recipe.get('keep', 'both')
-    parts = [s for s, side in split_shapes(bodies, recipe) if keep == 'both' or side == int(keep)]
+    pairs = split_shapes(bodies, recipe)
+    dowels = []
+    joint = _joint_spec(recipe) if keep == 'both' else None
+    if joint is not None:                       # łączniki między rozdzielonymi częściami (męska / żeńska strona, luz do druku 3D)
+        from . import joints
+        n = np.array(recipe['normal'], float)
+        n = n / np.linalg.norm(n)
+        pairs, dowels, _ = joints.apply(pairs, n, np.array(recipe['origin'], float) + n * float(recipe.get('offset', 0.0)), joint)
+    parts = [s for s, side in pairs if keep == 'both' or side == int(keep)]
     if not parts:
         raise kernel.CadError('Po tej stronie cięcia nie ma żadnej części bryły.')
     parts.sort(key=lambda s: -s.Volume())
     seed = recipe.get('out') or body.id
     new = [body.changed(part) if n == 0 else Body(f'{body.name} — część {n + 1}', part, 'solid', body.plane, id=stable_id(f'{seed}:split', n), color=body.color).prepared()
            for n, part in enumerate(parts)]
+    new += [Body(f'{body.name} — kołek {n + 1}', shape, 'solid', body.plane, id=stable_id(f'{seed}:dowel', n), color=body.color).prepared()
+            for n, shape in enumerate(dowels)]
     out = []
     for b in bodies:
         if b.id == body.id:
@@ -5607,7 +5622,15 @@ def mesh_of(function, args, tol):
 def split_preview(bodies, recipe, tol):
     parts = split_shapes(bodies, recipe)
     keep = recipe['keep']
-    meshes = [(kernel.display_mesh(shape, tol), side, keep == 'both' or str(side) == keep) for shape, side in parts]
+    extra = []
+    joint = _joint_spec(recipe) if keep == 'both' else None
+    if joint is not None:
+        from . import joints
+        n = np.array(recipe['normal'], float)
+        n = n / np.linalg.norm(n)
+        parts, dowels, _ = joints.apply(parts, n, np.array(recipe['origin'], float) + n * float(recipe.get('offset', 0.0)), joint)
+        extra = [(kernel.display_mesh(d, tol), 2, True) for d in dowels]
+    meshes = [(kernel.display_mesh(shape, tol), side, keep == 'both' or str(side) == keep) for shape, side in parts] + extra
     cut = None
     if recipe['method'] in ('plane', 'face'):
         body = next(b for b in bodies if b.id == recipe['id'])

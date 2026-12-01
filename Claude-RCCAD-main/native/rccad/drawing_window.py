@@ -1,6 +1,7 @@
 """Okno rysunku technicznego: wybór rzutów, wymiarów i arkusza, pomiary na rysunku oraz zapis do PDF / DXF / SVG / JPG."""
 from __future__ import annotations
 import math
+import threading
 from pathlib import Path
 from PySide6.QtCore import QMarginsF, QPointF, QRectF, QRunnable, QObject, Qt, QSize, QSizeF, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPageSize, QPainter, QPdfWriter, QPen, QPolygonF
@@ -116,12 +117,20 @@ class _Job(QRunnable):
     def __init__(self, ticket, function):
         super().__init__()
         self.ticket, self.function, self.signals = ticket, function, _Signals()
+        self.cancel = threading.Event()
 
     def run(self):
+        D.set_cancel(self.cancel)
         try:
+            if self.cancel.is_set():
+                raise D.Cancelled()
             self.signals.done.emit(self.ticket, self.function())
+        except D.Cancelled:
+            self.signals.failed.emit(self.ticket, '')           # przerwane: nic nie jest liczone dalej
         except Exception as exc:
             self.signals.failed.emit(self.ticket, str(exc))
+        finally:
+            D.set_cancel(None)
 
 
 ORANGE = QColor('#f08a00')
@@ -1300,14 +1309,26 @@ class DrawingWindow(QMainWindow):
         self._timer.start()
 
     def _start(self):
-        if self._busy:
-            self._again = True
+        if getattr(self, '_closed', False):
             return
         s = self.settings()
+        sig = repr(sorted(s.items()))
+        if self._busy:
+            if sig == getattr(self, '_running_sig', None):
+                self._again = False                  # te same ustawienia już się liczą - nic nie powtarzamy
+                return
+            self._again = True
+            for job in self._jobs:
+                job.cancel.set()                     # nieaktualne liczenie przerywane od razu, zaraz startuje właściwe
+            return
+        if self.drawing is not None and sig == getattr(self, '_done_sig', None):
+            self.status.setText(getattr(self, '_done_text', '') or self.status.text())
+            return                                   # ustawienia bez zmian od ostatniego rysunku: nie ma czego liczyć
         if not s['views']:
             self.status.setText('Zaznacz co najmniej jeden rzut.')
             return
         self._busy = True
+        self._running_sig = sig
         self.status.setText('Liczę rzuty…')
         self._ticket += 1
         job = _Job(self._ticket, lambda: D.build_drawing(self.source, version=FULL_VERSION, **s))
@@ -1323,16 +1344,35 @@ class DrawingWindow(QMainWindow):
             self._again = False
             self._start()
 
+    def closeEvent(self, event):
+        """Zamknięcie okna przerywa liczenie rzutów w tle (nie liczy się nic, czego nikt już nie zobaczy)."""
+        self._closed = True
+        self._again = False
+        self._timer.stop()
+        for job in self._jobs:
+            job.cancel.set()
+        super().closeEvent(event)
+
+    def showEvent(self, event):
+        self._closed = False
+        super().showEvent(event)
+
     def _done(self, ticket, drawing):
+        if getattr(self, '_closed', False):
+            self._finish(ticket)
+            return
+        self._done_sig = getattr(self, '_running_sig', None)
         self.drawing = drawing
         self.canvas.source = self.source
         self.canvas.hidden = self.opt['hidden'].isChecked()
         self.canvas.set_drawing(drawing)
         self.status.setText(f'Arkusz {drawing.sheet}, skala {drawing.scale_text}. Najedź na otwór lub krawędź i kliknij, aby wyciągnąć wymiar. Kółko – powiększenie, prawy przycisk – przesuwanie.')
+        self._done_text = self.status.text()
         self._finish(ticket)
 
     def _failed(self, ticket, message):
-        self.status.setText('Nie udało się utworzyć rysunku: ' + message)
+        if message and not getattr(self, '_closed', False):          # pusty komunikat = liczenie przerwane celowo
+            self.status.setText('Nie udało się utworzyć rysunku: ' + message)
         self._finish(ticket)
 
     def save(self):

@@ -4,6 +4,7 @@ rysuje okno rysunku (PDF / SVG / JPG) albo zapisuje eksport DXF."""
 from __future__ import annotations
 import datetime
 import math
+import threading
 from dataclasses import dataclass, field
 import cadquery as cq
 import numpy as np
@@ -169,6 +170,8 @@ def figure_centers(polylines, skip=()):
     for start in range(len(edges)):
         if start in done:
             continue
+        if start % 2000 == 0:
+            check_cancel()
         comp, stack = set(), [start]
         while stack:
             i = stack.pop()
@@ -230,6 +233,7 @@ def _raster_ids(px, py, T, td, order_ids, width, height):
         xs, ys, zs, d = X[sel], Y[sel], Z[sel], det[sel]
         bx, by = x0[sel], y0[sel]
         cand_pix, cand_z, cand_id = [], [], []
+        check_cancel()
         for oy in range(ny):
             for ox in range(nx):
                 cx = bx + ox
@@ -260,7 +264,9 @@ def _raster_ids(px, py, T, td, order_ids, width, height):
         for part in np.array_split(group, max(1, len(group) // 40000 + 1)) if len(group) else ():
             if len(part):
                 paint(part, int(bw[part].max()), int(bh[part].max()))
-    for t in valid[size[valid] > 16]:                         # większe trójkąty: tylko piksele wnętrza, wiersz po wierszu (bez ramki)
+    for n_big, t in enumerate(valid[size[valid] > 16]):       # większe trójkąty: tylko piksele wnętrza, wiersz po wierszu (bez ramki)
+        if n_big % 500 == 0:
+            check_cancel()
         xs, ys, zs, d = X[t], Y[t], Z[t], det[t]
         cys = np.arange(max(y0[t], 0), min(y0[t] + bh[t], height))
         if not len(cys):
@@ -383,6 +389,7 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=1600):
     closed = bool((sizes == 2).all())
     use = np.flatnonzero(facing > -eps) if closed else np.arange(len(T))   # w bryle zamkniętej tyły nie zasłaniają przodów
     use = use[np.argsort(td[use].mean(axis=1), kind='stable')]
+    check_cancel()
     buf = _raster_ids(px, py, T, td, use, width, height)
     # plan głębokości trójkąta: d(u, v) = d0 - (nu * (u - u0) + nv * (v - v0)) / nd
     nu = np.cross(np.stack([tu[:, 1] - tu[:, 0], tv[:, 1] - tv[:, 0], td[:, 1] - td[:, 0]], 1),
@@ -392,6 +399,7 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=1600):
     slope_u, slope_v = -nu[:, 0] / denom, -nu[:, 1] / denom
     base = 0.002 * float(np.linalg.norm([span, D.max() - D.min()]))
     # krawędzie -> łamane; podział na odcinki (około 6 px) i klasyfikacja po środku odcinka
+    check_cancel()
     chains = _chains(keep, len(V))
     ea = np.concatenate([c[:-1] for c in chains])
     eb = np.concatenate([c[1:] for c in chains])
@@ -483,6 +491,24 @@ def project_view(shape, name):
     return ViewGeom(name, visible, hidden, circles, bbox, figure_centers(visible, [c['c'] for c in circles]))
 
 
+class Cancelled(Exception):
+    """Liczenie rysunku przerwane (okno zamknięte, ustawienia zmienione, rysunek niepotrzebny)."""
+
+
+_LOCAL = threading.local()
+
+
+def set_cancel(event):
+    """Zdarzenie przerwania dla bieżącego wątku liczącego rysunek (None - bez przerywania)."""
+    _LOCAL.event = event
+
+
+def check_cancel():
+    event = getattr(_LOCAL, 'event', None)
+    if event is not None and event.is_set():
+        raise Cancelled()
+
+
 class DrawingSource:
     """Bryła z pamięcią rzutów (liczenie HLR jest najdroższe, więc zmiana opcji nie powtarza go).
     bends: linie gięcia rozłożonej blachy w płaszczyźnie XY - [(a, b, 'up' | 'down')] - rysowane w rzutach z góry i z dołu."""
@@ -500,6 +526,7 @@ class DrawingSource:
         self._cache = {}
 
     def view(self, name):
+        check_cancel()
         if name not in self._cache:
             g = project_view(self.iso_shape if name == 'iso' and self.iso_shape is not None else self.shape, name)
             if self.bends and name in ('top', 'bottom'):

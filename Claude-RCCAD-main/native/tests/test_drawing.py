@@ -296,6 +296,42 @@ class StlDrawingSpeedTests(unittest.TestCase):
         self.assertLess(time.time() - start, 20)
 
 
+class DrawingCancelTests(unittest.TestCase):
+    # 0.5.88: zamknięcie okna rysunku / zmiana ustawień przerywa liczenie, a niezmienione ustawienia nie liczą się drugi raz
+    def test_cancel_stops_view_and_window_skips_unchanged(self):
+        import threading
+        from rccad import kernel as k
+        shape = k.box(40, 30, 10)
+        src = D.DrawingSource(shape, 'x')
+        ev = threading.Event()
+        ev.set()
+        D.set_cancel(ev)
+        try:
+            with self.assertRaises(D.Cancelled):
+                src.view('front')
+        finally:
+            D.set_cancel(None)
+        self.assertEqual(src._cache, {})
+        from rccad.drawing_window import DrawingWindow
+        win = DrawingWindow(shape, 'x')
+        win._timer.stop()
+        win._start()
+        for _ in range(200):
+            QApplication.processEvents()
+            if not win._busy:
+                break
+            import time
+            time.sleep(.05)
+        self.assertIsNotNone(win.drawing)
+        before = win._ticket
+        win._start()                                  # te same ustawienia: nic się nie liczy
+        self.assertEqual(win._ticket, before)
+        win._busy = True
+        win._jobs = [type('J', (), {'cancel': threading.Event(), 'ticket': 99})()]
+        win.close()
+        self.assertTrue(win._jobs[0].cancel.is_set())
+
+
 class DetailViewTests(unittest.TestCase):
     """Widok szczegółu (lupa): zaznaczenie koła myszą na rzucie, litera przy kole i pod powiększeniem, skala kółkiem myszy,
     przesuwanie, a wymiary i pomiary w szczególe pokazują prawdziwe mm bryły."""
