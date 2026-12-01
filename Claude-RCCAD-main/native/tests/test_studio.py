@@ -6687,6 +6687,24 @@ class StudioTests(unittest.TestCase):
         nbb=nb.shape.BoundingBox();self.assertAlmostEqual(nbb.xmin,bb.xmax,5)
         self.assertAlmostEqual(nbb.ylen,40,4);self.assertAlmostEqual(nbb.zlen,30,4)           # obrót o 90° (bez obrotu: 30 x 40)
 
+    # 0.5.90: dwa prostokąty w osobnych miejscach -> Dopasowanie szkicu -> obrót 45° -> Połącz szkice / grupowanie płaszczyzn działa
+    def test_sketch_fit_rotated_rectangle_joins_with_other_rectangle(self):
+        from rccad import history as hist
+        w=self.w
+        a=Body('Prostokąt A',k.polyline('XY',[(0,0),(40,0),(40,20),(0,20)],True),'sketch','XY').prepared()
+        b=Body('Prostokąt B',k.polyline('XY',[(100,50),(130,50),(130,70),(100,70)],True),'sketch','XY').prepared()
+        w.document.commit([a,b]);w.refresh();w.view.set_view('iso');w.refresh()
+        for _ in range(3):self.app.processEvents()
+        w.selected=[b.id];w.set_mode('sfit')
+        w.splace_click(*w.view.project_one((20,0,0)));self.assertEqual(w.sfit['target']['kind'],'sketch')
+        w._sfit_turn(45);w.apply_sfit();self.wait()
+        nb=w.document.get(b.id);fr=k.actual_frame(nb.shape,nb.plane)
+        self.assertTrue(w._same_plane(fr,w.document.get(a.id).plane))                            # ta sama płaszczyzna XY
+        groups=hist.sketch_groups(w.document.bodies);self.assertEqual(len(groups),1)            # oba szkice w jednej grupie płaszczyzny
+        self.assertEqual(hist.plane_key(fr),hist.plane_key(w.document.get(a.id).plane))
+        out=hist.run_sketch_join(w.document.bodies,dict(ids=[a.id,b.id],tol=1e-3))               # Połącz szkice nie zgłasza innej płaszczyzny
+        self.assertEqual(len([x for x in out if x.kind=='sketch']),1)
+
     # 0.5.87: pochyły szkic po Dopasowaniu (z obrotem strzałkami) leży dokładnie w płaszczyźnie celu - te same płaszczyzny, więc narzędzia działają
     def test_sketch_fit_tilted_sketch_stays_coplanar_after_turns(self):
         w=self.w;box=Body('Kostka',k.box(40,20,10)).prepared();bb=box.shape.BoundingBox()
@@ -7082,7 +7100,7 @@ class StudioTests(unittest.TestCase):
 
     def test_overlapping_shapes_make_regions_and_extrude_overlap(self):
         w=self.w;self.sketch('rect',(0,0),(10,10));self.sketch('rect',(5,0),(15,10))
-        plane,bodies=w._drawn_sketches()['XY'];faces=w._regions_for('XY',plane,bodies)
+        plane,bodies=w._drawn_sketches()[w._plane_key('XY')];faces=w._regions_for('XY',plane,bodies)
         self.assertEqual(len(faces),3);areas=sorted(round(f.Area()) for f in faces);self.assertEqual(areas,[50,50,50])
         self.assertTrue(any(k.face_contains(f,k.to_world('XY',7.5,5)) for f in faces))
         mid=[f for f in faces if k.face_contains(f,k.to_world('XY',7.5,5))][0]
@@ -7204,7 +7222,7 @@ class StudioTests(unittest.TestCase):
             idx=min(range(len(pieces)),key=lambda i:(pieces[i].Center().x-x)**2+(pieces[i].Center().y-y)**2)
             with patch.object(w,'_trim_target',return_value=(body,pieces,idx)):w.sketch_clicked('XY',0,0)
             self.wait()
-        plane,bodies=w._drawn_sketches()['XY'];faces=w._regions_for('XY',plane,bodies)
+        plane,bodies=w._drawn_sketches()[w._plane_key('XY')];faces=w._regions_for('XY',plane,bodies)
         self.assertTrue(any(abs(f.Area()-150)<1e-3 for f in faces),[round(f.Area(),2) for f in faces])
         big=[f for f in faces if abs(f.Area()-150)<1e-3][0]
         w.set_mode('extrude');src=dict(kind='region',id=None,face=big,wire=big.outerWire(),plane='XY',normal=(0,0,1),center=big.Center().toTuple())
@@ -7363,6 +7381,20 @@ class StudioTests(unittest.TestCase):
         again=hist.run_recipe(w.document.states()[-2][0],info['op']);self.assertEqual(len(again),3)
 
     # 0.4.58: szkic pod kursorem podświetlony, cięcie jedną linią (także kończącą się na bryle)
+    # 0.5.90: łączniki rozstawiają się symetrycznie względem środka przekroju; jeden łącznik dokładnie na środku
+    def test_joints_are_symmetric_about_section_centre(self):
+        import cadquery as cq
+        from rccad import joints as J
+        box=cq.Workplane('XY').box(80,50,30).val();parts=k.split_plane(box,np.array([0,0,1.]),np.array([0,0,0.]))
+        face=[f for f in parts[0][0].Faces() if abs(f.Center().z)<1e-6 and f.geomType()=='PLANE'][0]
+        for kind in ('pin','square','tongue'):
+            for cnt in (0,1,2,3,4,5,6):
+                _,_,items=J.plan(face,np.array([0,0,1.]),np.zeros(3),dict(J.DEFAULT,enabled=True,kind=kind,count=cnt),10)
+                pts=[i[0] for i in items];c=np.mean(pts,axis=0)
+                self.assertLess(float(np.linalg.norm(c)),1e-6)                                    # środek ciężkości = środek przekroju
+                self.assertTrue(all(any(np.allclose(2*c-p,q,atol=1e-6) for q in pts) for p in pts))   # symetria środkowa
+                if cnt==1:self.assertLess(float(np.linalg.norm(pts[0])),1e-6)
+
     # 0.5.88: Przetnij bryłę z łącznikami - męska / żeńska strona, rodzaje, ilość i luz do druku 3D
     def test_split_with_joints_male_female_and_printing_clearance(self):
         w=self.w;box=Body('Pudełko',k.box(80,50,30)).prepared();w.document.commit([box]);w.refresh()
@@ -8022,7 +8054,7 @@ class StudioTests(unittest.TestCase):
         d.alpha.setValue(40);d.density.setValue(5);d.width_spin.setValue(300);d.height_spin.setValue(150)
         self.assertEqual((v.grid_w,v.grid_h,v.grid_density),(300.0,150.0,5));self.assertAlmostEqual(v.grid_alpha,.4)    # na żywo
         d.reject()
-        self.assertEqual((v.grid_w,v.grid_h,v.grid_density),(220.0,220.0,3));self.assertAlmostEqual(v.grid_alpha,1.0)    # zamknięcie cofa
+        self.assertEqual((v.grid_w,v.grid_h,v.grid_density),(220.0,220.0,3));self.assertAlmostEqual(v.grid_alpha,.6)    # zamknięcie cofa
         w.open_grid_settings();d=w._grid_dialog;d.width_spin.setValue(260);d._apply()
         self.assertEqual(v.grid_w,260.0);self.assertEqual(gs.load()['width'],260.0)
         self.assertTrue(v.grid_label_items() is not None)

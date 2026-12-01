@@ -225,7 +225,7 @@ class Overlay2D(QWidget):
                 font = QFont('Segoe UI')
                 font.setPixelSize(10)
                 p.setFont(font)
-                p.setPen(QColor(80, 100, 125, int(80 + 175 * v.grid_alpha)))
+                p.setPen(QColor(55, 78, 105, int(90 + 165 * v.grid_alpha)))
                 for xy, text, axis in labels:
                     if axis == 'u':
                         p.drawText(QRectF(xy[0] - 20, xy[1] + 4, 40, 14), Qt.AlignHCenter | Qt.AlignTop, text)
@@ -781,7 +781,7 @@ class CadView(gl.GLViewWidget):
         self.addItem(GradientBackground(BG_TOP, BG_BOTTOM))
         self.grid_items = []
         self.grid_w = self.grid_h = 220.0        # wymiar siatki (mm), ustawiany w oknie przy ikonie siatki
-        self.grid_alpha = 1.0                    # wyrazistość linii (0.1 - 1)
+        self.grid_alpha = 0.6                    # wyrazistość linii (0.1 - 1); 1 = wyraźne, ciemne linie
         self.grid_density = 3                    # gęstość 1 (rzadka) - 5 (gęsta); 3 = domyślna
         self.grid_labels = True                  # podpisy co 10 mm na dwóch krawędziach
         self.axis_lines = []
@@ -796,7 +796,7 @@ class CadView(gl.GLViewWidget):
             self.addItem(grid)
             self.grid_items.append(grid)
         self.grid_item = self.grid_items[-1]
-        self._grid_colors = ['#d3deeb', '#9db5cc']
+        self._grid_colors = ['#6f89a6', '#3d5c7f']          # przy 100% wyraźne, ciemne linie; mniejsza wartość = bardziej przezroczyste
         self.grid_border = SectionLine(pos=np.zeros((5, 3), np.float32), color=(.45, .55, .68, 1), width=1.6, antialias=True, mode='line_strip')
         self.grid_border.section_ignore = True
         self.addItem(self.grid_border)
@@ -900,9 +900,9 @@ class CadView(gl.GLViewWidget):
     def _apply_grid_colors(self):
         for grid, base in zip(self.grid_items, self._grid_colors):
             c = pg.mkColor(base)
-            c.setAlphaF(max(.05, min(1.0, float(self.grid_alpha))))
+            c.setAlphaF(.06 + .94 * max(.0, min(1.0, float(self.grid_alpha))) ** 1.3)
             grid.setColor(c)
-        a = max(.15, min(1.0, float(self.grid_alpha)))
+        a = .2 + .8 * max(.0, min(1.0, float(self.grid_alpha)))
         self.grid_border.setData(color=(.45, .55, .68, a))
         self.grid_ticks.setData(color=(.45, .55, .68, a))
 

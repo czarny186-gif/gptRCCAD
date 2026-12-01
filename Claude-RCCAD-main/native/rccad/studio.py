@@ -3358,7 +3358,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         body = self.document.get(hit[0]) if hit else None
         if body is None or body.kind != 'sketch':
             return None
-        key = self._plane_key(body.plane)
+        key = self._plane_key(kernel.actual_frame(body.shape, body.plane))
         plane, bodies = self._drawn_sketches().get(key, (None, []))
         if body not in bodies:
             return None
@@ -4446,7 +4446,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
     # =====================================================================
     @staticmethod
     def _plane_key(plane):
-        return plane if isinstance(plane, str) else (plane.origin, plane.xdir, plane.normal)
+        from .history import plane_key
+        return plane_key(plane)
 
     def _eye_hidden(self):
         """Obiekty ukryte okiem na liście Obiekty (ich nie widać, więc nie biorą udziału we wskazywaniu i operacjach)."""

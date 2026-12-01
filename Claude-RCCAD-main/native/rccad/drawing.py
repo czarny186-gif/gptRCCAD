@@ -445,6 +445,35 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=1600):
     return vis, hid
 
 
+def has_helical_faces(shape):
+    """Czy bryła ma powierzchnie B-sklejane wysokiego stopnia (zwoje gwintu): na nich HLR OpenCascade jest skrajnie wolny."""
+    try:
+        from OCP.BRep import BRep_Tool
+        for f in shape.Faces():
+            if f.geomType() != 'BSPLINE':
+                continue
+            surface = BRep_Tool.Surface_s(f.wrapped)
+            spline = surface.BSpline() if hasattr(surface, 'BSpline') else surface
+            if max(spline.UDegree(), spline.VDegree()) >= 8 or spline.NbUPoles() * spline.NbVPoles() >= 200:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _brep_mesh(shape):
+    """Siatka B-Rep ze sklejonymi wierzchołkami (do rzutu siatkowego): (wierzchołki, trójkąty)."""
+    box = shape.BoundingBox()
+    size = max(box.xlen, box.ylen, box.zlen, 1e-6)
+    vertices, triangles = shape.copy().tessellate(max(.01, size * 4e-4), .15)
+    V = np.asarray([v.toTuple() for v in vertices], float).reshape(-1, 3)
+    T = np.asarray(triangles, np.int64).reshape(-1, 3)
+    key = np.round(V / max(1e-5, size * 1e-6)).astype(np.int64)
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    T = inverse.reshape(-1)[T]
+    return V[first], T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]
+
+
 def project_view(shape, name):
     label, normal, xdir = VIEWS[name]
     n, x = _unit(normal), _unit(xdir)
@@ -456,7 +485,10 @@ def project_view(shape, name):
         pts = np.vstack(visible) if visible else (np.vstack(hidden) if hidden else np.stack([vertices @ x, vertices @ y], 1))
         bbox = (float(pts[:, 0].min()), float(pts[:, 1].min()), float(pts[:, 0].max()), float(pts[:, 1].max()))
         return ViewGeom(name, visible, hidden, [], bbox, [])
-    visible, hidden = hlr_edges(shape, n, x)
+    if has_helical_faces(shape):                    # gwint rzeczywisty (długie powierzchnie śrubowe): dokładne HLR liczy się minutami
+        visible, hidden = mesh_hlr(*_brep_mesh(shape), n, x)
+    else:
+        visible, hidden = hlr_edges(shape, n, x)
     pts = np.vstack(visible) if visible else (np.vstack(hidden) if hidden else np.zeros((1, 2)))
     bbox = (float(pts[:, 0].min()), float(pts[:, 1].min()), float(pts[:, 0].max()), float(pts[:, 1].max()))
     seg_a = np.vstack([p[:-1] for p in visible]) if visible else np.zeros((0, 2))

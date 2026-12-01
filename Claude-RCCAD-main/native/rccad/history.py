@@ -100,7 +100,16 @@ def plane_from_json(value):
 
 
 def plane_key(plane):
-    return plane if isinstance(plane, str) else (plane.origin, plane.xdir, plane.normal)
+    """Klucz geometrycznej płaszczyzny (normalna + odsunięcie), niezależny od nazwy ('XY' / ramka), kierunku osi U i zwrotu normalnej:
+    szkice w tej samej płaszczyźnie (np. po Dopasowaniu z obrotem) mają ten sam klucz, więc narzędzia szkicu widzą je razem."""
+    fr = kernel.frame_of(plane)
+    n = np.array(fr.normal, float)
+    n = n / (np.linalg.norm(n) or 1.0)
+    if n[int(np.argmax(np.abs(n) > np.abs(n).max() - 1e-9))] < 0:
+        n = -n
+    d = float(n @ np.array(fr.origin, float))
+    r = lambda x, k: round(float(x), k) + 0.0
+    return ('P', r(n[0], 6), r(n[1], 6), r(n[2], 6), r(d, 4))
 
 
 def sketch_groups(bodies):

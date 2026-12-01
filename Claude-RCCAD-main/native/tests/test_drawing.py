@@ -296,6 +296,25 @@ class StlDrawingSpeedTests(unittest.TestCase):
         self.assertLess(time.time() - start, 20)
 
 
+class ThreadedDrawingTests(unittest.TestCase):
+    # 0.5.90: rysunek bryły z rzeczywistym gwintem (powierzchnie śrubowe) liczy się w sekundach, nie minutach
+    def test_real_thread_drawing_is_fast(self):
+        import time
+        from rccad import threads as th
+        d, _ = th.size('M', 'M12')[1:]
+        base = cq.Solid.makeCylinder(d / 2, 20)
+        info = [i for i in th.cylinders(base) if not i['internal']][0]
+        shape = th.real_shape(base, [th.make_thread(info, 'M', 'M12', 'right', info['t0'], info['t1'])])
+        self.assertTrue(D.has_helical_faces(shape))
+        start = time.time()
+        for name in ('front', 'top', 'iso'):
+            g = D.project_view(shape, name)
+            self.assertTrue(g.visible)
+            self.assertAlmostEqual(g.bbox[2] - g.bbox[0], 12, delta=.6) if name != 'iso' else None
+        self.assertLess(time.time() - start, 30)
+        self.assertFalse(D.has_helical_faces(cq.Workplane('XY').box(10, 10, 10).val()))
+
+
 class DrawingCancelTests(unittest.TestCase):
     # 0.5.88: zamknięcie okna rysunku / zmiana ustawień przerywa liczenie, a niezmienione ustawienia nie liczą się drugi raz
     def test_cancel_stops_view_and_window_skips_unchanged(self):

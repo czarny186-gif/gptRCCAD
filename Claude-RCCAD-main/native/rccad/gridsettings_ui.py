@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QDoubleSpinBox, QHBoxLayout, Q
 from . import settings
 
 NAME = 'grid'
-DEFAULT = dict(width=220.0, height=220.0, alpha=1.0, density=3, labels=True)
+DEFAULT = dict(width=220.0, height=220.0, alpha=0.6, density=3, labels=True)
 
 
 def load():

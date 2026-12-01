@@ -95,41 +95,95 @@ def plan(face, n, o, spec, h_limit):
     if depth < 1.0:
         raise ValueError('Części są za cienkie na łączniki.')
     margin = size / 2 + max(1.5, .25 * size)
-    ok = dist >= margin
-    if not ok.any():                              # mały przekrój: jeden łącznik w najgłębszym punkcie
-        ok = dist >= dist.max() - 1e-9
-    pts, sep = cand[ok], (1.6 if spec['count'] else 3.2) * size
-    area = float(face.Area())
-    want = int(spec['count']) or int(np.clip(round(area / (1.6 * sep * sep)), 1, 6))
     stripe = spec['kind'] in STRIPE
-    axis2 = np.array([1.0, 0]) if (hi[0] - lo[0]) >= (hi[1] - lo[1]) else np.array([0, 1.0])
-    perp = axis2[::-1]
+    area = float(face.Area())
+    sep = 3.2 * size
+    want = int(spec['count']) or int(np.clip(round(area / (1.6 * sep * sep)), 1, 6))
+    long_u0 = (hi[0] - lo[0]) >= (hi[1] - lo[1])
     if stripe:
-        want = min(want, 3)
-    chosen = [pts[int(np.argmax(dist[ok]))]]
-    while len(chosen) < want:                     # kolejne punkty: najdalej od już wybranych (paski: od już wybranych linii)
-        diff = pts[:, None] - np.array(chosen)[None]
-        far = np.min(np.abs(diff @ perp) if stripe else np.linalg.norm(diff, axis=-1), axis=1)
-        k = int(np.argmax(far))
-        if far[k] < sep:
-            break
-        chosen.append(pts[k])
+        across = float((hi[1] - lo[1]) if long_u0 else (hi[0] - lo[0])) - 2 * margin
+        want = min(want, 8) if int(spec['count']) else int(np.clip(across / (3.5 * size) + 1, 1, 3))      # auto: 1-3 wpusty w poprzek
+    center = (lo + hi) / 2                        # środek przekroju: łączniki rozkładają się symetrycznie względem niego
+    long_u = (hi[0] - lo[0]) >= (hi[1] - lo[1])
+    axis2 = np.array([1.0, 0]) if long_u else np.array([0, 1.0])
+    perp = axis2[::-1]
+
+    def valid(points):
+        d, ins = _dist_inside(np.asarray(points, float), segs)
+        return ins & (d >= margin)
+
+    def layout(scale):
+        """Symetryczny układ względem środka: 1 = dokładnie środek; paski równolegle; inaczej siatka r×c z parzystym doborem par."""
+        ext = (hi - lo) - 2 * margin
+        ext = np.maximum(ext, 0.0) * scale
+        if stripe:
+            offs = [(i - (want - 1) / 2) * (ext @ perp / max(want, 1) if want > 1 else 0) * (want / max(want - 1, 1)) for i in range(want)]
+            return [center + perp * o for o in offs]
+        if want == 1:
+            return [center.copy()]
+        best = None
+        for r in range(1, 9):
+            for c in range(1, 9):
+                if (want % 2 == 1) and (r % 2 == 0 or c % 2 == 0):
+                    continue                      # nieparzysta liczba łączników wymaga środkowego punktu siatki
+                cells = r * c - (1 if (r % 2 and c % 2 and want % 2 == 0) else 0)
+                if cells < want:
+                    continue
+                ratio = abs(math.log(max((r + .5) / (c + .5), 1e-3)) - math.log(max((ext[1] + 1) / (ext[0] + 1), 1e-3)))
+                score = (cells - want, ratio)
+                if best is None or score < best[0]:
+                    best = (score, r, c)
+        _, r, c = best
+        pu = ext[0] / (c - 1) if c > 1 else 0.0
+        pv = ext[1] / (r - 1) if r > 1 else 0.0
+        cells = [(center[0] + (j - (c - 1) / 2) * pu, center[1] + (i - (r - 1) / 2) * pv, i, j) for i in range(r) for j in range(c)]
+        mid = ((r - 1) / 2, (c - 1) / 2)
+        zero = [q for q in cells if (q[2], q[3]) == mid]
+        rest = sorted([q for q in cells if (q[2], q[3]) != mid], key=lambda q: -((q[0] - center[0]) ** 2 + (q[1] - center[1]) ** 2))
+        chosen_cells = (zero if want % 2 == 1 else []) + rest[:want - (1 if want % 2 == 1 else 0)]
+        return [np.array(q[:2]) for q in chosen_cells]
+
+    def spread(pts):
+        """Łączniki nie mogą na siebie nachodzić (min. odstęp 1.4 × rozmiar; paski - odstęp w poprzek)."""
+        if len(pts) < 2:
+            return True
+        arr = np.array(pts)
+        if stripe:
+            q = np.sort(arr @ perp)
+            return float(np.min(np.diff(q))) >= 1.4 * size
+        d = np.linalg.norm(arr[:, None] - arr[None], axis=-1) + np.eye(len(arr)) * 1e9
+        return float(d.min()) >= 1.4 * size
+
+    chosen = None
+    while want >= 1 and chosen is None:
+        for scale in (1.0, .85, .7, .55, .4, .25):
+            pts = layout(scale)
+            if all(valid(pts)) and spread(pts):
+                chosen = pts
+                break
+        if chosen is None:
+            want -= 1                             # nie mieści się tyle łączników - o jeden mniej, nadal symetrycznie
+    if chosen is None:
+        want = 1
+    if chosen is None:                            # zły kształt przekroju: zostaw tylko symetryczne pary, które się mieszczą
+        pts = layout(1.0)
+        ok = valid(pts)
+        keep = [q for q, good in zip(pts, ok) if good and valid([2 * center - q])[0]]
+        chosen = keep or [cand[int(np.argmax(dist))]]
     items = []
     for c in chosen:
         if stripe:
-            length = 0
-            for sgn in (1, -1):                   # pasek rośnie od środka, dopóki mieści się z marginesem
-                s = 0.0
-                while s < 0.45 * float(max(hi - lo)):
-                    d, ins = _dist_inside((c + sgn * (s + step) * axis2)[None], segs)
+            reach = []
+            for sgn in (1, -1):                   # pasek rośnie symetrycznie od środka, dopóki mieści się z marginesem
+                s_ = 0.0
+                while s_ < 0.45 * float(max(hi - lo)):
+                    d, ins = _dist_inside((c + sgn * (s_ + step) * axis2)[None], segs)
                     if not ins[0] or d[0] < margin:
                         break
-                    s += step
-                length += s
-            if length < 2 * size:
-                length = 2 * size
-            mid = c + axis2 * 0
-            items.append((o + u * mid[0] + v * mid[1], u * axis2[0] + v * axis2[1], float(length)))
+                    s_ += step
+                reach.append(s_)
+            length = max(2 * min(reach), 2 * size)
+            items.append((o + u * c[0] + v * c[1], u * axis2[0] + v * axis2[1], float(length)))
         else:
             items.append((o + u * c[0] + v * c[1], None, 0.0))
     return size, depth, items

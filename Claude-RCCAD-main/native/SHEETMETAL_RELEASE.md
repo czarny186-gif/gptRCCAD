@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.90 — Poprawki: Dopasowanie szkicu, łączniki symetryczne, wyrazistość siatki, rysunek z gwintem
+
+- **Dopasowanie szkicu**: prawdziwa przyczyna błędu „szkice w różnych płaszczyznach” - szkice w tej samej płaszczyźnie były porównywane po nazwie / kierunku osi U (np. 'XY' kontra ramka po obrocie). Teraz płaszczyzna jest rozpoznawana geometrycznie (normalna + odsunięcie), więc Nożyczki, Połącz szkice i pozostałe narzędzia widzą oba szkice razem. Test: dwa prostokąty → Dopasowanie → obrót 45° → Połącz.
+- **Łączniki w „Przetnij bryłę”**: rozstaw zawsze symetryczny względem środka przekroju (jeden łącznik dokładnie na środku); wpisana ilość jest respektowana, o ile łączniki mieszczą się bez nachodzenia (inaczej o jeden mniej, nadal symetrycznie).
+- **Siatka**: wyraźniejsze, ciemniejsze linie przy maksymalnej wyrazistości (domyślnie 60%).
+- **Rysunek techniczny z rzeczywistym gwintem**: rzut gwintu przez siatkę zamiast wolnego HLR (z minut do ok. sekundy).
+
 # RCCAD Desktop 0.5.89 — Ustawienia siatki, skróty klawiszowe, mniejszy dolny pasek
 
 - **Siatka**: strzałka przy ikonie „Pokaż / ukryj siatkę” otwiera okno z suwakami wyrazistości i gęstości oraz polami wymiaru siatki (domyślnie 220 × 220 mm). Zmiany widać na żywo; „Zastosuj” zapisuje (Ustawienia/grid.json), zamknięcie w inny sposób cofa. Siatka jest prostokątem o zadanym wymiarze z podpisami co 10 mm na dwóch krawędziach.
