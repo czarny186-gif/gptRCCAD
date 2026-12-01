@@ -8010,6 +8010,39 @@ class StudioTests(unittest.TestCase):
         for extra in (dict(flip=True),dict(spin=90.0)):
             hist.run_mate([pin,plate],dict(type='mate',mode='mate',id=pin.id,target=plate.id,face=hist.cyl_ref(pi),tface=hist.cyl_ref(ti),**extra))
 
+    # 0.5.89: ustawienia siatki (wyrazistość, gęstość, wymiar) na żywo, Zastosuj zapisuje, zamknięcie cofa; ikony paska i skróty klawiszowe
+    def test_grid_settings_dialog_live_apply_cancel_and_shortcuts(self):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from rccad import shortcuts as sc, gridsettings_ui as gs
+        w=self.w;v=w.view
+        self.assertEqual((v.grid_w,v.grid_h),(220.0,220.0))
+        for b in (w.pad_buttons['move'],w.grid_button,w.persp_button,w.hist_button,w.kbd_button):self.assertEqual((b.width(),b.height()),(40,40))
+        w.open_grid_settings();d=w._grid_dialog
+        d.alpha.setValue(40);d.density.setValue(5);d.width_spin.setValue(300);d.height_spin.setValue(150)
+        self.assertEqual((v.grid_w,v.grid_h,v.grid_density),(300.0,150.0,5));self.assertAlmostEqual(v.grid_alpha,.4)    # na żywo
+        d.reject()
+        self.assertEqual((v.grid_w,v.grid_h,v.grid_density),(220.0,220.0,3));self.assertAlmostEqual(v.grid_alpha,1.0)    # zamknięcie cofa
+        w.open_grid_settings();d=w._grid_dialog;d.width_spin.setValue(260);d._apply()
+        self.assertEqual(v.grid_w,260.0);self.assertEqual(gs.load()['width'],260.0)
+        self.assertTrue(v.grid_label_items() is not None)
+        # skróty: kolizje, zapis, działanie i wyłączenie w polach wpisywania
+        ok,_=sc.check('Ctrl+Z',{});self.assertFalse(ok);ok,_=sc.check('5',{});self.assertFalse(ok);ok,_=sc.check('Esc',{});self.assertFalse(ok)
+        self.assertTrue(sc.check('K',{})[0]);self.assertFalse(sc.check('K',{'Inna':'K'})[0])
+        entries=w.shortcut_entries();ids=[e[1] for e in entries];self.assertIn('tool:split',ids);self.assertIn('ui:kbd',ids)
+        w.shortcut_map={'tool:split':'K'}
+        calls=[];w.tools['split'].clicked.connect(lambda *_:calls.append(1))
+        w.isActiveWindow=lambda:True
+        press=lambda: w._shortcut_event(QKeyEvent(QEvent.KeyPress,Qt.Key_K,Qt.NoModifier,'k'))
+        self.assertTrue(press());self.assertEqual(len(calls),1)
+        w.dim_panel.show();self.assertFalse(press());w.dim_panel.hide()                          # wpisywanie wymiaru: skrót nieaktywny
+        from PySide6.QtWidgets import QLineEdit
+        e=QLineEdit(w);e.show();e.setFocus()
+        import unittest.mock as um
+        with um.patch('rccad.shortcuts.typing_focus',return_value=True):self.assertFalse(press())
+        self.assertEqual(len(calls),1)
+        sc.save({'tool:split':'K'});self.assertEqual(sc.load(),{'tool:split':'K'})
+
     # 0.4.57: linie gwintu nie zostają po usunięciu walca / wyczyszczeniu pola; krawędzie śrubowe bez cięciw
     def test_thread_lines_vanish_with_body_and_clear(self):
         import cadquery as cq

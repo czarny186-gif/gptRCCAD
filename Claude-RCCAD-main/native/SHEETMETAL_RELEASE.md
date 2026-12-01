@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.89 — Ustawienia siatki, skróty klawiszowe, mniejszy dolny pasek
+
+- **Siatka**: strzałka przy ikonie „Pokaż / ukryj siatkę” otwiera okno z suwakami wyrazistości i gęstości oraz polami wymiaru siatki (domyślnie 220 × 220 mm). Zmiany widać na żywo; „Zastosuj” zapisuje (Ustawienia/grid.json), zamknięcie w inny sposób cofa. Siatka jest prostokątem o zadanym wymiarze z podpisami co 10 mm na dwóch krawędziach.
+- **Dolny pasek**: ikony Przesuń / Obróć / Siatka / Perspektywa / Historia mają rozmiar ikon obok kostki płaszczyzn (40 px); nowa ikona klawiatury.
+- **Skróty klawiszowe**: okno z listą funkcji wszystkich zakładek (najechanie zaznacza, klik + klawisz przypisuje, Delete usuwa); zapis w Ustawienia/shortcuts.json. Skróty nie kolidują z klawiszami programu ani ze sobą i są nieaktywne przy wpisywaniu danych (pola tekstowe i liczbowe, wymiar, okna).
+
 # RCCAD Desktop 0.5.88 — Łączniki w „Przetnij bryłę”, przerywanie zbędnych obliczeń
 
 - **Przetnij bryłę → Łączniki** (cięcie płaszczyzną / ścianą, „Obie części”): kołek okrągły, czop kwadratowy i sześciokątny, wpust prostokątny, jaskółczy ogon, osobny kołek (gniazda w obu częściach). Ilość i rozmiar – Auto (z kształtu przekroju) albo ręcznie; wybór strony męskiej (bolec) i żeńskiej (gniazdo); „Dopasuj luz do druku 3D” powiększa gniazda o luz. Podgląd na żywo.

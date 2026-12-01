@@ -1484,6 +1484,15 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             for a, b in (((6, 14), (22, 8)), ((30, 14), (36, 8)), ((30, 40), (36, 24))):
                 p.drawLine(QPointF(*a), QPointF(*b))
             p.setPen(Qt.NoPen); p.setBrush(QColor(acc)); p.drawEllipse(QPointF(42, 4.5), 2.6, 2.6)
+        elif name == 'keyboard':
+            # klawiatura: obudowa z rzędami klawiszy i długim spacjonem w kolorze akcentu
+            fl(_rounded(4, 12, 40, 26, 4), soft)
+            st(ink, 2.4)
+            for row, y in enumerate((18, 24)):
+                for k in range(5 if row == 0 else 4):
+                    x = 9 + k * 7 + (3 if row else 0)
+                    p.drawPoint(QPointF(x, y))
+            st(acc, 3.2); p.drawLine(QPointF(15, 32), QPointF(33, 32))
         elif name == 'grid':
             st(ink, 2.4)
             for k in (9, 19, 29, 39):

@@ -330,6 +330,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self._build_overlays()
         self.view.installEventFilter(self)
         QApplication.instance().installEventFilter(self)
+        from . import shortcuts as _sc
+        self.shortcut_map = _sc.load()
         self._timers = {}
         for name, slot in (('extrude', self.update_extrude_preview), ('revolve', self.update_revolve_preview), ('shell', self.update_shell_preview), ('sweep', self.update_sweep_preview), ('loft', self.update_loft_preview), ('mod', self.update_mod_preview), ('bool', self.update_bool_preview),
                            ('mirror', self.update_mirror_preview), ('split', self.update_split_preview), ('pattern', self.update_pattern_preview), ('transform', self.update_transform_preview), ('dim', self.update_dim_preview),
@@ -698,36 +700,50 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.pad = QFrame(v)
         self.pad.setObjectName('bar')
         pl = QHBoxLayout(self.pad)
-        pl.setContentsMargins(7, 7, 7, 7)
-        pl.setSpacing(7)
+        pl.setContentsMargins(6, 6, 6, 6)
+        pl.setSpacing(6)
         self.pad_buttons = {}
         for name, tip in (('move', 'Przesuń zaznaczony element w osiach X, Y, Z'), ('rotate', 'Obróć zaznaczony element')):
             button = QToolButton()
             button.setObjectName('padTool')
-            button.setIcon(ui.style_icon(name, 28))
-            button.setIconSize(QSize(28, 28))
+            button.setIcon(ui.style_icon(name, 26))
+            button.setIconSize(QSize(26, 26))
             button.setCheckable(True)
-            button.setFixedSize(46, 44)
+            button.setFixedSize(40, 40)
             button.setToolTip(tip)
             button.clicked.connect(lambda _=False, n=name: self.toggle_mode(n))
             pl.addWidget(button)
             self.pad_buttons[name] = button
         self.grid_button = QToolButton()
         self.grid_button.setObjectName('padTool')
-        self.grid_button.setIcon(ui.style_icon('grid', 28))
-        self.grid_button.setIconSize(QSize(28, 28))
+        self.grid_button.setIcon(ui.style_icon('grid', 26))
+        self.grid_button.setIconSize(QSize(26, 26))
         self.grid_button.setCheckable(True)
         self.grid_button.setChecked(True)
-        self.grid_button.setFixedSize(46, 44)
+        self.grid_button.setFixedSize(40, 40)
         self.grid_button.setToolTip('Pokaż / ukryj siatkę')
         self.grid_button.toggled.connect(lambda on: self.view.set_grid_visible(on))
-        pl.addWidget(self.grid_button)
+        grid_box = QWidget()
+        gb = QHBoxLayout(grid_box)
+        gb.setContentsMargins(0, 0, 0, 0)
+        gb.setSpacing(0)
+        gb.addWidget(self.grid_button)
+        self.grid_arrow = QToolButton()
+        self.grid_arrow.setText('▾')
+        self.grid_arrow.setFixedSize(13, 40)
+        self.grid_arrow.setCursor(Qt.PointingHandCursor)
+        self.grid_arrow.setToolTip('Ustawienia siatki: wyrazistość, gęstość, wymiar')
+        self.grid_arrow.setStyleSheet('QToolButton{border:none;background:transparent;color:#4d6479;font-size:11px;border-radius:6px;}'
+                                      'QToolButton:hover{background:#e3edf7;color:#187ac1;}')
+        self.grid_arrow.clicked.connect(lambda _=False: self.open_grid_settings())
+        gb.addWidget(self.grid_arrow)
+        pl.addWidget(grid_box)
         self.persp_button = QToolButton()
         self.persp_button.setObjectName('padTool')
-        self.persp_button.setIcon(ui.style_icon('persp', 28))
-        self.persp_button.setIconSize(QSize(28, 28))
+        self.persp_button.setIcon(ui.style_icon('persp', 26))
+        self.persp_button.setIconSize(QSize(26, 26))
         self.persp_button.setCheckable(True)
-        self.persp_button.setFixedSize(46, 44)
+        self.persp_button.setFixedSize(40, 40)
         self.persp_button.setToolTip('Perspektywa włączona / wyłączona. Bez perspektywy (domyślnie) bryły wyglądają jak na rysunku: '
                                      'na widoku prosto na płaszczyznę ścianki zasłaniają to, co jest za nimi.')
         view_settings = settings.read('view') or {}
@@ -737,13 +753,23 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         pl.addWidget(self.persp_button)
         self.hist_button = QToolButton()
         self.hist_button.setObjectName('padTool')
-        self.hist_button.setIcon(ui.style_icon('history', 28))
-        self.hist_button.setIconSize(QSize(28, 28))
+        self.hist_button.setIcon(ui.style_icon('history', 26))
+        self.hist_button.setIconSize(QSize(26, 26))
         self.hist_button.setCheckable(True)
-        self.hist_button.setFixedSize(46, 44)
+        self.hist_button.setFixedSize(40, 40)
         self.hist_button.setToolTip('Historia: kroki projektu, powrót do dowolnego etapu')
         self.hist_button.toggled.connect(self._hist_toggled)
         pl.addWidget(self.hist_button)
+        self.kbd_button = QToolButton()
+        self.kbd_button.setObjectName('padTool')
+        self.kbd_button.setIcon(ui.style_icon('keyboard', 26))
+        self.kbd_button.setIconSize(QSize(26, 26))
+        self.kbd_button.setFixedSize(40, 40)
+        self.kbd_button.setToolTip('Skróty klawiszowe: przypisz klawisze do funkcji ze wszystkich zakładek')
+        self.kbd_button.clicked.connect(lambda _=False: self.open_shortcuts())
+        pl.addWidget(self.kbd_button)
+        from . import gridsettings_ui
+        gridsettings_ui.apply_to(self.view, gridsettings_ui.load())
         ui.shadow(self.pad, 19, 5, 43)
 
         # historia: pasek kroków na dole okna (każda operacja = krok; klik przeskakuje do stanu z tego momentu)
@@ -2009,6 +2035,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self._last_input = time.monotonic()            # praca myszą / klawiaturą - zapis w tle czeka na bezczynność
         if not hasattr(self, '_dim_target'):
             return super().eventFilter(obj, event)
+        if event.type() == QEvent.KeyPress and not event.isAutoRepeat() and self._shortcut_event(event):
+            return True
         editor = self.__dict__.get('_dim_editor')
         if editor is not None and obj is editor and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
             editor.hide()                      # Esc w polu wartości wymiaru: bez zmian
@@ -12203,6 +12231,74 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         work.signals.failed.connect(failed)
         self.pool.start(work)
         self.toast(f'Eksport {name} w tle' + (' - buduję prawdziwe gwinty, możesz dalej pracować.' if threaded else '…'), 4000)
+
+    # =====================================================================
+    # siatka i skróty klawiszowe
+    # =====================================================================
+    def open_grid_settings(self):
+        from .gridsettings_ui import GridDialog
+        dialog = GridDialog(self.view, self)
+        pos = self.grid_arrow.mapToGlobal(QPoint(0, 0))
+        dialog.adjustSize()
+        dialog.move(pos.x() - dialog.width() // 2, pos.y() - dialog.height() - 8)
+        self._grid_dialog = dialog
+        dialog.show()
+
+    def shortcut_entries(self):
+        """[(grupa, id, nazwa)] wszystkich funkcji, którym można przypisać skrót (narzędzia zakładek i przyciski widoku)."""
+        out, seen = [], set()
+        for tab, keys in TABS.items():
+            if tab == 'Ulubione':
+                continue
+            for key in keys:
+                if key in self.tools and key not in seen and key not in ('file',):
+                    seen.add(key)
+                    out.append((tab, f'tool:{key}', self._tool_name(key)))
+        extra = [('Widok i pasek', 'ui:move', 'Przesuń'), ('Widok i pasek', 'ui:rotate', 'Obróć'), ('Widok i pasek', 'ui:grid', 'Pokaż / ukryj siatkę'),
+                 ('Widok i pasek', 'ui:persp', 'Perspektywa'), ('Widok i pasek', 'ui:history', 'Historia'), ('Widok i pasek', 'ui:home', 'Widok domowy'),
+                 ('Widok i pasek', 'ui:xray', 'Przezroczyste bryły'), ('Widok i pasek', 'ui:layers', 'Pokaż / ukryj płaszczyzny'),
+                 ('Widok i pasek', 'ui:scale', 'Skalowanie'), ('Widok i pasek', 'ui:section', 'Widok przekroju'),
+                 ('Widok i pasek', 'ui:gridset', 'Ustawienia siatki'), ('Widok i pasek', 'ui:kbd', 'Skróty klawiszowe')]
+        return out + extra
+
+    def _shortcut_button(self, ident):
+        kind, _, key = ident.partition(':')
+        if kind == 'tool':
+            return self.tools.get(key)
+        return {'move': self.pad_buttons.get('move'), 'rotate': self.pad_buttons.get('rotate'), 'grid': self.grid_button, 'persp': self.persp_button,
+                'history': self.hist_button, 'home': self.home, 'xray': self.xray, 'layers': self.layers, 'scale': self.scale_button,
+                'section': self.section_button, 'gridset': self.grid_arrow, 'kbd': self.kbd_button}.get(key)
+
+    def open_shortcuts(self):
+        from . import shortcuts as sc
+        from .shortcuts_ui import ShortcutsDialog
+        dialog = ShortcutsDialog(self.shortcut_entries(), self.shortcut_map, self)
+        dialog.exec()
+        self.shortcut_map = dict(dialog.assigned)
+        sc.save(self.shortcut_map)
+        self.toast('Skróty klawiszowe zapisane.', 2500)
+
+    def _shortcut_event(self, event):
+        """Skrót przypisany w oknie klawiatury: uruchamia funkcję tylko poza wpisywaniem danych. True = obsłużone."""
+        from . import shortcuts as sc
+        if not getattr(self, 'shortcut_map', None) or not self.isActiveWindow() or self.busy or QApplication.activeModalWidget() is not None \
+                or QApplication.activePopupWidget() is not None or sc.typing_focus():
+            return False
+        if self.dim_panel.isVisible() or (self.__dict__.get('_dim_editor') is not None and self._dim_editor.isVisible()):
+            return False                                  # wpisywanie wymiaru
+        if self.mode == 'sketch' and self.tool == 'text' and getattr(self, 'txt', None):
+            return False
+        seq = sc.sequence_of(event)
+        if seq is None:
+            return False
+        for ident, value in self.shortcut_map.items():
+            if value == seq:
+                button = self._shortcut_button(ident)
+                if button is None or not button.isEnabled():
+                    return False
+                button.click()
+                return True
+        return False
 
     # =====================================================================
     # klawiatura

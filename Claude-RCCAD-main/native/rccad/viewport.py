@@ -220,6 +220,17 @@ class Overlay2D(QWidget):
                 p.setPen(QPen(QColor('#1664b1'),1.4));p.setBrush(QColor('white'))
                 rect=QRectF(xy[0]+8,xy[1]-25,21,21);p.drawEllipse(rect)
                 p.drawText(rect,Qt.AlignCenter,label)
+            labels = v.grid_label_items()
+            if labels:
+                font = QFont('Segoe UI')
+                font.setPixelSize(10)
+                p.setFont(font)
+                p.setPen(QColor(80, 100, 125, int(80 + 175 * v.grid_alpha)))
+                for xy, text, axis in labels:
+                    if axis == 'u':
+                        p.drawText(QRectF(xy[0] - 20, xy[1] + 4, 40, 14), Qt.AlignHCenter | Qt.AlignTop, text)
+                    else:
+                        p.drawText(QRectF(xy[0] - 46, xy[1] - 7, 40, 14), Qt.AlignRight | Qt.AlignVCenter, text)
             self._draw_dims(p, v)
             order = {'plane': 0, 'ring': 1, 'axis': 2, 'arrow': 3}
             for h in sorted(v.all_handles(), key=lambda h: order.get(h.get('kind', 'arrow'), 3)):
@@ -769,6 +780,10 @@ class CadView(gl.GLViewWidget):
         self.setCameraPosition(distance=120, elevation=25, azimuth=-55)
         self.addItem(GradientBackground(BG_TOP, BG_BOTTOM))
         self.grid_items = []
+        self.grid_w = self.grid_h = 220.0        # wymiar siatki (mm), ustawiany w oknie przy ikonie siatki
+        self.grid_alpha = 1.0                    # wyrazistość linii (0.1 - 1)
+        self.grid_density = 3                    # gęstość 1 (rzadka) - 5 (gęsta); 3 = domyślna
+        self.grid_labels = True                  # podpisy co 10 mm na dwóch krawędziach
         self.axis_lines = []
         self._grid_plane = None
         self._plane_half = 8.0
@@ -781,6 +796,14 @@ class CadView(gl.GLViewWidget):
             self.addItem(grid)
             self.grid_items.append(grid)
         self.grid_item = self.grid_items[-1]
+        self._grid_colors = ['#d3deeb', '#9db5cc']
+        self.grid_border = SectionLine(pos=np.zeros((5, 3), np.float32), color=(.45, .55, .68, 1), width=1.6, antialias=True, mode='line_strip')
+        self.grid_border.section_ignore = True
+        self.addItem(self.grid_border)
+        self.grid_ticks = SectionLine(pos=np.zeros((2, 3), np.float32), color=(.45, .55, .68, 1), width=1.4, antialias=True, mode='lines')
+        self.grid_ticks.section_ignore = True
+        self.addItem(self.grid_ticks)
+        self._apply_grid_colors()
         for pts, col in (([(-1000, 0, 0), (1000, 0, 0)], (.89, .31, .33, .85)), ([(0, -1000, 0), (0, 1000, 0)], (.14, .64, .42, .85)),
                          ([(0, 0, 0), (0, 0, 1000)], (.2, .5, .9, .85))):
             axis = SectionLine(pos=np.array(pts, dtype=np.float32), color=col, width=2, antialias=True)
@@ -872,13 +895,41 @@ class CadView(gl.GLViewWidget):
         if detail is not None:
             detail.frame_rendered(end - start)
 
+    DENSITY_PX = {1: 3.0, 2: 1.7, 3: 1.0, 4: .6, 5: .4}      # gęstość -> mnożnik minimalnego odstępu linii w pikselach
+
+    def _apply_grid_colors(self):
+        for grid, base in zip(self.grid_items, self._grid_colors):
+            c = pg.mkColor(base)
+            c.setAlphaF(max(.05, min(1.0, float(self.grid_alpha))))
+            grid.setColor(c)
+        a = max(.15, min(1.0, float(self.grid_alpha)))
+        self.grid_border.setData(color=(.45, .55, .68, a))
+        self.grid_ticks.setData(color=(.45, .55, .68, a))
+
+    def set_grid_params(self, width=None, height=None, alpha=None, density=None, labels=None):
+        """Wymiar (mm), wyrazistość i gęstość siatki - działa od razu (podgląd na żywo)."""
+        if width is not None:
+            self.grid_w = max(10.0, float(width))
+        if height is not None:
+            self.grid_h = max(10.0, float(height))
+        if alpha is not None:
+            self.grid_alpha = max(.1, min(1.0, float(alpha)))
+        if density is not None:
+            self.grid_density = int(max(1, min(5, density)))
+        if labels is not None:
+            self.grid_labels = bool(labels)
+        self._grid_key = None
+        self._apply_grid_colors()
+        self.update()
+
     def _refresh_grid(self):
-        """Siatka zagęszcza się przy przybliżaniu (min. GRID_PX px między cienkimi liniami) i podąża za środkiem widoku."""
-        if not getattr(self, 'grid_items', None) or self.width() < 2:
+        """Siatka prostokątna o zadanym wymiarze, centrowana w początku płaszczyzny; odstęp linii zależy od powiększenia i gęstości
+        (min. GRID_PX px między cienkimi liniami), przy dużym zbliżeniu rysuje się tylko okolica początku (do 340 linii)."""
+        if not getattr(self, 'grid_items', None) or not hasattr(self, 'grid_ticks') or self.width() < 2:
             return
         dist = max(float(self.opts['distance']), 1e-6)
         ppm = (self.height() / 2) / (dist * math.tan(math.radians(float(self.opts['fov']) / 2)))
-        step = next((g for g in GRID_LEVELS if g * ppm >= GRID_PX), GRID_LEVELS[-1])
+        step = next((g for g in GRID_LEVELS if g * ppm >= GRID_PX * self.DENSITY_PX[self.grid_density]), GRID_LEVELS[-1])
         self.grid_spacing = step          # odstęp cienkich linii siatki - przyciąganie używa dokładnie tej samej kratki
         want = next((z for z in PLANE_SIZES if z >= dist * .035), PLANE_SIZES[-1])
         if want != self._plane_half and hasattr(self, '_plane_corners'):
@@ -886,24 +937,57 @@ class CadView(gl.GLViewWidget):
             self._apply_plane_size()
         major = step * 5
         plane = self._grid_plane or 'XY'
-        c = self.opts['center']
-        u, v = kernel.uv_of(plane, (c.x(), c.y(), c.z()))
-        cu, cv = round(u / major) * major, round(v / major) * major
-        key = (step, cu, cv, id(plane) if not isinstance(plane, str) else plane)
+        key = (step, self.grid_w, self.grid_h, self.grid_alpha, id(plane) if not isinstance(plane, str) else plane)
         if key == self._grid_key:
             return
         self._grid_key = key
         frame = kernel.frame_of(plane)
         m = QMatrix4x4()
         x, y, n = (np.array(vec, float) for vec in (frame.xdir, frame.ydir, frame.normal))
-        o = np.array(frame.origin, float) + x * cu + y * cv
+        o = np.array(frame.origin, float)
         for r in range(3):
             m.setRow(r, QVector4D(float(x[r]), float(y[r]), float(n[r]), float(o[r])))
-        half = step * 170
+        hw, hh = self.grid_w / 2, self.grid_h / 2
+        limit = step * 170
         for grid, spacing in zip(self.grid_items, (step, major)):
-            grid.setSize(2 * half, 2 * half)
+            sx = 2 * min(math.floor(min(hw, limit) / spacing), 170) * spacing      # pełne kratki, linie przez początek płaszczyzny
+            sy = 2 * min(math.floor(min(hh, limit) / spacing), 170) * spacing
+            grid.setSize(max(sx, 1e-6), max(sy, 1e-6))
             grid.setSpacing(spacing, spacing)
             grid.setTransform(m)
+        rect = np.array([(-hw, -hh, 0), (hw, -hh, 0), (hw, hh, 0), (-hw, hh, 0), (-hw, -hh, 0)], np.float32)
+        ticks = []
+        for val in np.arange(math.ceil(-hw / 10) * 10, hw + 1e-6, 10.0):      # kreski co 10 mm na dolnej i lewej krawędzi
+            ticks += [(val, -hh, 0), (val, -hh - 2.0, 0)]
+        for val in np.arange(math.ceil(-hh / 10) * 10, hh + 1e-6, 10.0):
+            ticks += [(-hw, val, 0), (-hw - 2.0, val, 0)]
+        self.grid_border.setData(pos=rect)
+        self.grid_border.setTransform(m)
+        self.grid_ticks.setData(pos=np.array(ticks if ticks else [(0, 0, 0), (0, 0, 0)], np.float32))
+        self.grid_ticks.setTransform(m)
+
+    def grid_label_items(self):
+        """Podpisy siatki co 10 mm na dwóch krawędziach: [(punkt ekranu, tekst, 'u' | 'v')]; rzadsze, gdy się nie mieszczą."""
+        if not getattr(self, '_grid_on', True) or not self.grid_labels or self.width() < 2:
+            return []
+        frame = kernel.frame_of(self._grid_plane or 'XY')
+        x, y, o = (np.array(vec, float) for vec in (frame.xdir, frame.ydir, frame.origin))
+        hw, hh = self.grid_w / 2, self.grid_h / 2
+        out = []
+        for axis, edge, lim in (('u', -hh, hw), ('v', -hw, hh)):
+            vals = np.arange(math.ceil(-lim / 10) * 10, lim + 1e-6, 10.0)
+            if not len(vals):
+                continue
+            pts = np.array([o + (x * val + y * edge if axis == 'u' else x * edge + y * val) for val in vals])
+            xy, _, w = self.project_points(pts)
+            if len(xy) != len(vals):
+                continue
+            gap = float(np.median(np.hypot(*(xy[1:] - xy[:-1]).T))) if len(xy) > 1 else 99.0
+            every = max(1, int(math.ceil(30.0 / max(gap, 1e-3))))
+            for k in range(0, len(vals), every):
+                if w[k] > 0 and np.isfinite(xy[k]).all():
+                    out.append((xy[k], f'{vals[k]:g}', axis))
+        return out
 
     def update(self, *args):
         self._refresh_grid()
@@ -1274,6 +1358,9 @@ class CadView(gl.GLViewWidget):
         self._grid_on = bool(on)
         for grid in getattr(self, 'grid_items', ()):
             grid.setVisible(self._grid_on)
+        if hasattr(self, 'grid_border'):
+            self.grid_border.setVisible(self._grid_on)
+            self.grid_ticks.setVisible(self._grid_on)
         self.update()
 
     def set_view(self, name):
