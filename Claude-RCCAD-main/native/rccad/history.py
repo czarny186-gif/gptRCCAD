@@ -2847,10 +2847,50 @@ def apply_placement(shape, matrix):
     return shape.moved(cq.Location(trsf))      # sztywny ruch: nowe położenie bez kopiowania geometrii (natychmiast, także STL)
 
 
+def cyl_ref(info):
+    """Zapis walcowej ściany w kroku Dopasowania (oś, promień, zakres) - odnajdywany od nowa po zmianie wcześniejszych kroków."""
+    return dict(cyl={k: (list(map(float, info[k])) if k in ('origin', 'axis') else info[k]) for k in ('origin', 'axis', 'radius', 'internal', 't0', 't1', 'full') if k in info})
+
+
+def resolve_cyl(shape, ref):
+    """Aktualny opis walca zapisanego w ref['cyl'] (ta sama oś i promień, a po zmianie otworu - najbliższy podobny walec)."""
+    from . import threads as thr
+    c = ref['cyl']
+    info = thr.find_cylinder(shape, c['origin'], c['axis'], c['radius']) or thr.find_cylinder_near(shape, c['origin'], c['axis'], c['radius'], c.get('internal'))
+    if info is None:
+        raise kernel.CadError('Nie znaleziono wskazanego walca (otworu albo wałka). Wskaż go od nowa.')
+    return info
+
+
+def _cyl_centre(info):
+    o, a = np.asarray(info['origin'], float), _unit(info['axis'])
+    return o + a * (float(info['t0']) + float(info['t1'])) / 2.0, a
+
+
+def cylinder_placement(mode, info, tinfo, spin=0.0, flip=False):
+    """Macierz 3x4 ułożenia walca współosiowo z walcem docelowym (np. wałek w otworze): osie się pokrywają, a środki ścian walcowych
+    spotykają wzdłuż osi; nie ma znaczenia, który walec ma większą średnicę. Kierunek osi wybierany jest tak, by obrót był najmniejszy
+    (flip - odwrócenie o 180°). align (Wyrównanie): sam ruch w poprzek osi, bez obrotu - osie muszą być równoległe."""
+    ca, na = _cyl_centre(info)
+    cb, nb = _cyl_centre(tinfo)
+    if mode == 'align':
+        if abs(abs(float(na @ nb)) - 1.0) > 1e-6:
+            raise kernel.CadError('Wyrównanie walców wymaga równoległych osi - użyj Dopasowania.')
+        d = cb - ca
+        return np.hstack([np.eye(3), (d - float(d @ nb) * nb).reshape(3, 1)])
+    target_axis = nb if float(na @ nb) >= 0 else -nb
+    if flip:
+        target_axis = -target_axis
+    R = _axis_rotation(nb, spin) @ _rotation_between(na, target_axis)
+    return np.hstack([R, (cb - R @ ca).reshape(3, 1)])
+
+
 def mate_matrix(bodies, recipe):
     """(bryła, macierz 3x4) Dopasowania / Wyrównania - samo położenie, bez zmiany kształtu (podgląd i krok liczą to samo)."""
     if recipe.get('plane'):          # ściana kładzie się na jednej z trzech płaszczyzn (odległość 0 od jej powierzchni)
         body = _body(bodies, recipe['id'])
+        if 'cyl' in recipe['face']:
+            raise kernel.CadError('Na płaszczyźnie układa się płaska ściana - wskaż płaską ścianę albo walec w drugiej bryle.')
         face, _ = match_face(body.shape, recipe['face'])
         frame = kernel.frame_of(recipe['plane'])
         n, o = _unit(np.array(frame.normal, float)), np.array(frame.origin, float)
@@ -2867,6 +2907,11 @@ def mate_matrix(bodies, recipe):
     body, target = _body(bodies, recipe['id']), _body(bodies, recipe['target'])
     if body.id == target.id:
         raise kernel.CadError('Wybierz ściany dwóch różnych brył.')
+    if 'cyl' in recipe['face'] or 'cyl' in recipe['tface']:
+        if 'cyl' not in recipe['face'] or 'cyl' not in recipe['tface']:
+            raise kernel.CadError('Walec dopasowuje się do walca (wskaż walcowe ściany obu brył) - płaskiej ściany nie da się połączyć z walcem.')
+        return body, cylinder_placement(recipe['mode'], resolve_cyl(body.shape, recipe['face']), resolve_cyl(target.shape, recipe['tface']),
+                                        float(recipe.get('spin', 0.0)), bool(recipe.get('flip')))
     face, _ = match_face(body.shape, recipe['face'])
     tface, _ = match_face(target.shape, recipe['tface'])
     return body, placement(recipe['mode'], face, outward_normal(body.shape, face), tface, outward_normal(target.shape, tface),
@@ -3579,7 +3624,8 @@ def run_thread(bodies, recipe):
         want = th.bore(spec['standard'], d, pitch, info['internal'])
         if item.get('adjust') and abs(want - 2 * info['radius']) > 1e-3:
             shape = th.set_diameter(shape, info, want)
-        thread = th.make_thread(info, spec['standard'], spec['size'], spec.get('hand', 'right'), spec['start'], spec['end'])
+        thread = th.make_thread(info, spec['standard'], spec['size'], spec.get('hand', 'right'), spec['start'], spec['end'],
+                                spec.get('clearance', 0.0), spec.get('starts', 1))
         if recipe.get('real'):
             out = _replace(out, body.changed(th.real_shape(shape, [thread])))       # od razu prawdziwe zwoje
         else:

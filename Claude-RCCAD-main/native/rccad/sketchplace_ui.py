@@ -59,6 +59,13 @@ def placed_sketch(body, rotation, translation, meta_shape):
     return replace(body, shape=shape, plane=plane, mesh=kernel.display_mesh(shape))
 
 
+def on_plane(point, origin, normal):
+    """Punkt zrzutowany na płaszczyznę (origin, normal): środek ramki pochyłego szkicu leży poza jego płaszczyzną."""
+    n = _unit(normal)
+    p = np.asarray(point, float)
+    return p - float((p - np.asarray(origin, float)) @ n) * n
+
+
 def sketch_center(shapes):
     """Środek szkicu (szkiców): środek ciężkości zamkniętego obrysu, inaczej środek ramki."""
     if len(shapes) == 1:
@@ -284,7 +291,8 @@ class SketchPlace:
             return
         if body is not None and self._closed(body):
             frame = kernel.frame_of(kernel.actual_frame(body.shape, body.plane))
-            self.sfit['target'] = dict(kind='sketch', id=body.id, name=body.name, center=sketch_center([body.shape]),
+            self.sfit['target'] = dict(kind='sketch', id=body.id, name=body.name,
+                                       center=on_plane(sketch_center([body.shape]), frame.origin, frame.normal),
                                        normal=_unit(frame.normal))
             self._sfit_update()
             return
@@ -320,7 +328,7 @@ class SketchPlace:
             raise kernel.CadError('Wybierz szkice i cel.')
         frame = kernel.frame_of(kernel.actual_frame(bodies[0].shape, bodies[0].plane))
         n0 = _unit(frame.normal)
-        c0 = sketch_center([b.shape for b in bodies])
+        c0 = on_plane(sketch_center([b.shape for b in bodies]), frame.origin, n0)      # środek w płaszczyźnie szkicu (pochyła też)
         nt, ct = target['normal'], target['center']
         rot = axis_rotation(nt, self.sfit_angle.value()) @ kernel.rotation_between(n0, nt)
         shift = ct - rot @ c0

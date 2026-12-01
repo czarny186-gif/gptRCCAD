@@ -278,6 +278,24 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class StlDrawingSpeedTests(unittest.TestCase):
+    # 0.5.87: rysunek z siatki STL - szybko i z niewielką liczbą polilinii (nie tysiące odcinków z trójkątów)
+    def test_stl_views_are_fast_and_compact(self):
+        import time
+        from rccad import kernel as k
+        w = cq.Workplane('XY').box(80, 60, 20).faces('>Z').workplane().pushPoints([(-20, 0), (20, 0)]).hole(18).edges('|Z').fillet(4)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / 'p.stl')
+            cq.exporters.export(w, path, tolerance=.02, angularTolerance=.1)
+            shape = k.read_stl(path)
+        start = time.time()
+        for name in ('front', 'top', 'right', 'iso'):
+            g = D.project_view(shape, name)
+            self.assertTrue(g.visible)
+            self.assertLess(len(g.visible), 400)
+        self.assertLess(time.time() - start, 20)
+
+
 class DetailViewTests(unittest.TestCase):
     """Widok szczegółu (lupa): zaznaczenie koła myszą na rzucie, litera przy kole i pod powiększeniem, skala kółkiem myszy,
     przesuwanie, a wymiary i pomiary w szczególe pokazują prawdziwe mm bryły."""

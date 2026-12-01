@@ -505,6 +505,10 @@ class StepEditTools:
         info = self.th_pick['info']
         self.th_standard.setCurrentIndex(max(0, self.th_standard.findData(spec['standard'])))
         self.th_auto.setChecked(False)                        # rozmiar z kroku, nie dobierany od nowa
+        if spec['standard'] == 'X':
+            self._th_load_custom(spec['size'])
+        self.th_clear.setValue(float(spec.get('clearance', 0.0)))
+        self.th_starts.setValue(int(spec.get('starts', 1)))
         index = self.th_size.findData(spec['size'])
         if index >= 0:
             self.th_size.setCurrentIndex(index)

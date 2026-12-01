@@ -6687,6 +6687,26 @@ class StudioTests(unittest.TestCase):
         nbb=nb.shape.BoundingBox();self.assertAlmostEqual(nbb.xmin,bb.xmax,5)
         self.assertAlmostEqual(nbb.ylen,40,4);self.assertAlmostEqual(nbb.zlen,30,4)           # obrót o 90° (bez obrotu: 30 x 40)
 
+    # 0.5.87: pochyły szkic po Dopasowaniu (z obrotem strzałkami) leży dokładnie w płaszczyźnie celu - te same płaszczyzny, więc narzędzia działają
+    def test_sketch_fit_tilted_sketch_stays_coplanar_after_turns(self):
+        w=self.w;box=Body('Kostka',k.box(40,20,10)).prepared();bb=box.shape.BoundingBox()
+        n=np.array([1.,2,2])/3;x=np.cross(n,[0,0,1.]);x/=np.linalg.norm(x)
+        fr=k.Frame((10.,5.,3.),tuple(x),tuple(n))
+        tilt=Body('Pochyły',k.polyline(fr,[(0,0),(30,0),(30,12),(5,20)]),'sketch',fr).prepared()
+        fixed=Body('Stały',k.polyline('XY',[(0,0),(10,0)]),'sketch','XY').prepared()
+        w.document.commit([box,tilt,fixed]);w.refresh();w.view.set_view('iso');w.refresh()
+        for _ in range(3):self.app.processEvents()
+        top=np.array([(bb.xmin+bb.xmax)/2,(bb.ymin+bb.ymax)/2,bb.zmax])
+        w.selected=[tilt.id];w.set_mode('sfit')
+        w.splace_click(*w.view.project_one(top+[5,3,0]));self.assertEqual(w.sfit['target']['kind'],'face')
+        for deg in (90,90,-90,90):
+            w._sfit_turn(deg);res=w._sfit_result()[tilt.id]
+            pts=np.array([e.positionAt(t).toTuple() for e in res.shape.Edges() for t in (0,.5,1)])
+            self.assertLess(float(np.max(np.abs(pts[:,2]-bb.zmax))),1e-6)                       # cała geometria w płaszczyźnie ściany
+            ref=k.Frame((0.,0.,float(bb.zmax)),(1.,0.,0.),(0.,0.,1.))
+            self.assertTrue(w._same_plane(res.plane,ref));self.assertTrue(w._same_plane(k.actual_frame(res.shape,res.plane),ref))
+        w.apply_sfit();self.wait()
+
     # 0.5.46: Wyrównanie szkicu - linia szkicu na krawędź bryły (z obrotem), skrajny punkt okręgu na linię szkicu
     def test_sketch_align_line_and_circle_point(self):
         w=self.w;box=Body('Kostka',k.box(40,20,10)).prepared();bb=box.shape.BoundingBox()
@@ -7925,6 +7945,50 @@ class StudioTests(unittest.TestCase):
         self.assertIn(a.id,w.view._thread_items)
         infos,cur=w.document.infos();self.assertEqual(infos[-1]['op']['type'],'thread')
         w.undo();self.wait();self.assertFalse(w.document.bodies[0].threads);self.assertNotIn(a.id,w.view._thread_items)
+
+    # 0.5.87: gwinty butelkowe / słoikowe / Rd do Ø200, własny Ø×skok, luz do druku 3D i wielozwojność
+    def test_food_bottle_threads_clearance_and_custom(self):
+        import cadquery as cq
+        from rccad import threads as th
+        self.assertGreaterEqual(max(d for _, d, _ in th.STANDARDS['Rd']['sizes']),200)
+        for key in ('PCO','GL','GPI','MASON','X'):self.assertIn(key,th.STANDARDS)
+        self.assertEqual(th.size('X','Ø60×4'),('Ø60×4',60.0,4.0))
+        self.assertAlmostEqual(th.fit('X',55,True,4.0)[0] and th.size('X',th.fit('X',55,True,4.0)[0])[1],59.0,3)
+        vols={}
+        for c in (0,.3):
+            for internal in (False,True):
+                d,p=th.size('PCO','PCO 1881')[1:]
+                base=cq.Solid.makeCylinder(d/2,14) if not internal else cq.Workplane().box(50,50,14).faces('>Z').workplane().hole(th.drill('PCO',d,p)).val()
+                info=[i for i in th.cylinders(base) if i['internal']==internal][0]
+                t=th.make_thread(info,'PCO','PCO 1881','right',info['t0'],info['t1'],c,2 if internal else 1)
+                out=th.real_shape(base,[t]);self.assertTrue(out.isValid());vols[(c,internal)]=out.Volume()
+        self.assertLess(vols[(.3,False)],vols[(0,False)])           # śruba z luzem chudsza
+        self.assertLess(vols[(.3,True)],vols[(0,True)])             # nakrętka z luzem ma więcej wolnego miejsca
+        w=self.w
+        plate=cq.Workplane().box(220,220,12).faces('>Z').workplane().hole(100).val()
+        a=Body('Pokrywa',plate).prepared();w.document.commit([a]);w.refresh()
+        w.toggle_mode('thread');w.th_standard.setCurrentIndex(w.th_standard.findData('X'))
+        self.assertTrue(w.th_custom_box.isVisibleTo(w.thread_panel))
+        w.th_cd.setValue(108);w.th_cp.setValue(5);w.th_clear.setValue(.2)
+        self.assertEqual(w.th_size.currentData(),'Ø108×5')
+        with patch.object(w.view,'pick_face',return_value=(a.id,np.array([1.,0,0]),np.array([50.0,0,0]))):
+            w.view_clicked(5,5,False,False)
+        spec=w._th_spec();self.assertEqual(spec['thread']['clearance'],.2)
+
+    # 0.5.87: Dopasowanie - walec w otworze: osie współosiowe, środki się pokrywają, także gdy walec jest grubszy niż otwór
+    def test_mate_cylinder_into_hole_even_when_thicker(self):
+        import cadquery as cq
+        from rccad import history as hist, threads as thr
+        pin=Body('Wałek',cq.Workplane('XY').circle(12).extrude(40).val()).prepared()
+        plate=Body('Płyta',cq.Workplane('XZ').rect(60,60).extrude(20).faces('>Y').workplane().center(10,5).hole(16).val().moved(cq.Location(cq.Vector(100,50,30)))).prepared()
+        cyl=lambda b:[thr.cylinder_info(b.shape,i) for i,f in enumerate(b.shape.Faces()) if f.geomType()=='CYLINDER'][0]
+        pi,ti=cyl(pin),cyl(plate)
+        out=hist.run_mate([pin,plate],dict(type='mate',mode='mate',id=pin.id,target=plate.id,face=hist.cyl_ref(pi),tface=hist.cyl_ref(ti)))
+        mi=cyl(next(b for b in out if b.id==pin.id))
+        self.assertAlmostEqual(abs(float(np.dot(mi['axis'],ti['axis']))),1,6)
+        cm,_=hist._cyl_centre(mi);ct,_=hist._cyl_centre(ti);self.assertLess(float(np.linalg.norm(cm-ct)),1e-5)
+        for extra in (dict(flip=True),dict(spin=90.0)):
+            hist.run_mate([pin,plate],dict(type='mate',mode='mate',id=pin.id,target=plate.id,face=hist.cyl_ref(pi),tface=hist.cyl_ref(ti),**extra))
 
     # 0.4.57: linie gwintu nie zostają po usunięciu walca / wyczyszczeniu pola; krawędzie śrubowe bez cięciw
     def test_thread_lines_vanish_with_body_and_clear(self):

@@ -208,13 +208,139 @@ def figure_centers(polylines, skip=()):
 SHARP_MESH = float(np.cos(np.radians(30.0)))       # kąt między trójkątami, od którego krawędź siatki (STL) jest rysowana jako ostra
 
 
-def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
+def _raster_ids(px, py, T, td, order_ids, width, height):
+    """Bufor identyfikatorów trójkątów (id + 1; 0 = pusto) z buforem głębokości, w całości na tablicach numpy.
+    Małe trójkąty (większość siatki) rysowane są grupami według rozmiaru ramki, duże pojedynczo - bez pętli po każdym trójkącie w Pythonie."""
+    buf = np.zeros(width * height, np.int64)
+    zbuf = np.full(width * height, -np.inf)
+    tri = order_ids
+    X, Y, Z = px[T[tri]], py[T[tri]], td[tri]                # (n, 3)
+    x0 = np.floor(X.min(axis=1)).astype(np.int64)
+    y0 = np.floor(Y.min(axis=1)).astype(np.int64)
+    bw = np.ceil(X.max(axis=1)).astype(np.int64) - x0 + 1
+    bh = np.ceil(Y.max(axis=1)).astype(np.int64) - y0 + 1
+    det = (Y[:, 1] - Y[:, 2]) * (X[:, 0] - X[:, 2]) + (X[:, 2] - X[:, 1]) * (Y[:, 0] - Y[:, 2])
+    ok = np.abs(det) > 1e-9
+    size = np.maximum(bw, bh)
+
+    def paint(sel, nx, ny):
+        """sel: indeksy w tablicach X, Y, Z; nx, ny: liczba sprawdzanych pikseli ramki."""
+        if not len(sel):
+            return
+        xs, ys, zs, d = X[sel], Y[sel], Z[sel], det[sel]
+        bx, by = x0[sel], y0[sel]
+        cand_pix, cand_z, cand_id = [], [], []
+        for oy in range(ny):
+            for ox in range(nx):
+                cx = bx + ox
+                cy = by + oy
+                fx, fy = cx + 0.5, cy + 0.5
+                w0 = ((ys[:, 1] - ys[:, 2]) * (fx - xs[:, 2]) + (xs[:, 2] - xs[:, 1]) * (fy - ys[:, 2])) / d
+                w1 = ((ys[:, 2] - ys[:, 0]) * (fx - xs[:, 2]) + (xs[:, 0] - xs[:, 2]) * (fy - ys[:, 2])) / d
+                w2 = 1.0 - w0 - w1
+                inside = (w0 >= -1e-6) & (w1 >= -1e-6) & (w2 >= -1e-6) & (cx >= 0) & (cx < width) & (cy >= 0) & (cy < height)
+                if not inside.any():
+                    continue
+                k = np.flatnonzero(inside)
+                cand_pix.append(cy[k] * width + cx[k])
+                cand_z.append(w0[k] * zs[k, 0] + w1[k] * zs[k, 1] + w2[k] * zs[k, 2])
+                cand_id.append(tri[sel[k]] + 1)
+        if not cand_pix:
+            return
+        pix, z, ident = np.concatenate(cand_pix), np.concatenate(cand_z), np.concatenate(cand_id)
+        near = z > zbuf[pix]
+        pix, z, ident = pix[near], z[near], ident[near]
+        srt = np.argsort(z, kind='stable')                   # przy powtórzonych pikselach wygrywa ostatni = najbliższy
+        zbuf[pix[srt]] = z[srt]
+        buf[pix[srt]] = ident[srt]
+
+    valid = np.flatnonzero(ok)
+    for lo, hi in ((0, 3), (3, 6), (6, 12), (12, 16)):
+        group = valid[(size[valid] > lo) & (size[valid] <= hi)]
+        for part in np.array_split(group, max(1, len(group) // 40000 + 1)) if len(group) else ():
+            if len(part):
+                paint(part, int(bw[part].max()), int(bh[part].max()))
+    for t in valid[size[valid] > 16]:                         # większe trójkąty: tylko piksele wnętrza, wiersz po wierszu (bez ramki)
+        xs, ys, zs, d = X[t], Y[t], Z[t], det[t]
+        cys = np.arange(max(y0[t], 0), min(y0[t] + bh[t], height))
+        if not len(cys):
+            continue
+        fy = cys + 0.5
+        lo_x = np.full(len(cys), np.inf)
+        hi_x = np.full(len(cys), -np.inf)
+        for i in range(3):
+            j = (i + 1) % 3
+            ya, yb = ys[i], ys[j]
+            if abs(yb - ya) < 1e-12:
+                continue
+            tt = (fy - ya) / (yb - ya)
+            hit = (tt >= -1e-9) & (tt <= 1 + 1e-9)
+            xx = xs[i] + tt * (xs[j] - xs[i])
+            lo_x = np.where(hit, np.minimum(lo_x, xx), lo_x)
+            hi_x = np.where(hit, np.maximum(hi_x, xx), hi_x)
+        xl = np.maximum(np.ceil(lo_x - 0.5 - 1e-6), 0)
+        xr = np.minimum(np.floor(hi_x - 0.5 + 1e-6), width - 1)
+        cnt = np.where(np.isfinite(lo_x) & (xr >= xl), xr - xl + 1, 0).astype(np.int64)
+        total = int(cnt.sum())
+        if not total:
+            continue
+        row = np.repeat(np.arange(len(cys)), cnt)
+        offs = np.arange(total) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        cx = xl[row].astype(np.int64) + offs
+        cy = cys[row]
+        fx, fyy = cx + 0.5, cy + 0.5
+        w0 = ((ys[1] - ys[2]) * (fx - xs[2]) + (xs[2] - xs[1]) * (fyy - ys[2])) / d
+        w1 = ((ys[2] - ys[0]) * (fx - xs[2]) + (xs[0] - xs[2]) * (fyy - ys[2])) / d
+        z = w0 * zs[0] + w1 * zs[1] + (1.0 - w0 - w1) * zs[2]
+        pix = cy * width + cx
+        near = z > zbuf[pix]
+        zbuf[pix[near]] = z[near]
+        buf[pix[near]] = tri[t] + 1
+    return buf.reshape(height, width)
+
+
+def _chains(keep, nv):
+    """Krawędzie (pary wierzchołków) scalone w łamane: ciągi krawędzi łączą się przez wierzchołki stopnia 2.
+    Zwraca listę tablic indeksów wierzchołków."""
+    deg = np.bincount(keep.ravel(), minlength=nv)
+    adj = {}
+    for ei, (a, b) in enumerate(keep.tolist()):
+        adj.setdefault(a, []).append(ei)
+        adj.setdefault(b, []).append(ei)
+    used = np.zeros(len(keep), bool)
+    ends = keep.tolist()
+    out = []
+
+    def walk(v, e):
+        path = [v]
+        while True:
+            used[e] = True
+            a, b = ends[e]
+            v = b if a == v else a
+            path.append(v)
+            if deg[v] != 2:
+                break
+            nxt = [x for x in adj[v] if not used[x]]
+            if not nxt:
+                break
+            e = nxt[0]
+        return path
+
+    for v in np.flatnonzero(deg != 2).tolist():                 # najpierw ciągi zaczynające się na końcach i rozgałęzieniach
+        for e in adj.get(v, ()):
+            if not used[e]:
+                out.append(np.array(walk(v, e)))
+    for e in range(len(keep)):                                  # reszta to zamknięte pętle
+        if not used[e]:
+            out.append(np.array(walk(ends[e][0], e)))
+    return out
+
+
+def mesh_hlr(vertices, tris, normal, xdir, max_px=1600):
     """(widoczne, ukryte) krawędzie rzutu siatki trójkątów (STL) jako łamane w układzie obrazu (X w prawo, Y w górę).
     Rysowane są tylko krawędzie ostre (kąt > 30°), obrysowe (sylwetka względem kierunku patrzenia) i brzegowe; widoczność liczy
-    bufor identyfikatorów trójkątów (malowanie od najdalszych) z porównaniem głębokości w płaszczyźnie trójkąta."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPolygon
-    from PySide6.QtCore import QPoint
+    bufor identyfikatorów trójkątów z porównaniem głębokości w płaszczyźnie trójkąta. Całość na tablicach numpy, a krawędzie
+    są scalane w długie łamane (mało prymitywów = szybkie okno rysunku)."""
     n, x = _unit(normal), _unit(xdir)
     y = np.cross(n, x)
     V = np.asarray(vertices, float)
@@ -222,6 +348,8 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
     U, W, D = V @ x, V @ y, V @ n               # D: głębokość - większa = bliżej patrzącego
     umin, umax, vmin, vmax = U.min(), U.max(), W.min(), W.max()
     span = max(umax - umin, vmax - vmin, 1e-9)
+    if len(T) > 400000:                           # bardzo gęsta siatka: mniejsza rozdzielczość bufora widoczności, żeby okno nie czekało minutami
+        max_px = min(max_px, 1000)
     scale = max_px / span
     width, height = int((umax - umin) * scale) + 5, int((vmax - vmin) * scale) + 5
     px, py = (U - umin) * scale + 2.0, (vmax - W) * scale + 2.0
@@ -230,21 +358,7 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
     length = np.maximum(np.linalg.norm(nrm, axis=1), 1e-18)
     nrm = nrm / length[:, None]
     facing = nrm @ n                              # > 0: trójkąt zwrócony do patrzącego
-    order = np.argsort(td.mean(axis=1), kind='stable')       # od najdalszych: bliższe zamalowują dalsze
-    image = QImage(width, height, QImage.Format_RGB32)
-    image.fill(0)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing, False)
-    painter.setPen(Qt.NoPen)
-    ix, iy = np.rint(px).astype(int), np.rint(py).astype(int)
-    for t in order:
-        a, b, c = T[t]
-        painter.setBrush(QBrush(QColor.fromRgb(0xff000000 | int(t + 1))))
-        painter.drawPolygon(QPolygon([QPoint(int(ix[a]), int(iy[a])), QPoint(int(ix[b]), int(iy[b])), QPoint(int(ix[c]), int(iy[c]))]))
-    painter.end()
-    stride = image.bytesPerLine() // 4
-    buf = (np.frombuffer(bytes(image.constBits()), dtype=np.uint32).reshape(height, stride)[:, :width] & 0xFFFFFF).astype(np.int64)
-    # krawędzie: ostre, obrysowe, brzegowe
+    # krawędzie wspólne dla dwóch trójkątów
     pairs = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
     owner = np.tile(np.arange(len(T)), 3)
     srt = np.lexsort((pairs[:, 1], pairs[:, 0]))
@@ -258,10 +372,18 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
     first = starts[two]
     fa, fb = owner[first], owner[first + 1]
     crease = (nrm[fa] * nrm[fb]).sum(axis=1) < SHARP_MESH
-    outline = (facing[fa] > 0) != (facing[fb] > 0)
+    # obrys: jeden trójkąt zwrócony do patrzącego, drugi nie; trójkąty ustawione równolegle do kierunku patrzenia (ścianki walców
+    # widzianych wzdłuż osi) nie tworzą obrysu między sobą - inaczej każda ich krawędź byłaby linią
+    eps = 1e-4
+    front_a, front_b = facing[fa] > eps, facing[fb] > eps
+    outline = front_a != front_b
     keep = np.concatenate([pairs[first[crease | outline]], pairs[starts[sizes != 2]]])
     if not len(keep):
         return [], []
+    closed = bool((sizes == 2).all())
+    use = np.flatnonzero(facing > -eps) if closed else np.arange(len(T))   # w bryle zamkniętej tyły nie zasłaniają przodów
+    use = use[np.argsort(td[use].mean(axis=1), kind='stable')]
+    buf = _raster_ids(px, py, T, td, use, width, height)
     # plan głębokości trójkąta: d(u, v) = d0 - (nu * (u - u0) + nv * (v - v0)) / nd
     nu = np.cross(np.stack([tu[:, 1] - tu[:, 0], tv[:, 1] - tv[:, 0], td[:, 1] - td[:, 0]], 1),
                   np.stack([tu[:, 2] - tu[:, 0], tv[:, 2] - tv[:, 0], td[:, 2] - td[:, 0]], 1))
@@ -269,19 +391,23 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
     denom = np.where(nd_ok, nu[:, 2], 1.0)
     slope_u, slope_v = -nu[:, 0] / denom, -nu[:, 1] / denom
     base = 0.002 * float(np.linalg.norm([span, D.max() - D.min()]))
-    # podział krawędzi na odcinki (około 6 px) i klasyfikacja po środku odcinka
-    a, b = keep[:, 0], keep[:, 1]
-    lengths = np.hypot((U[b] - U[a]) * scale, (W[b] - W[a]) * scale)
+    # krawędzie -> łamane; podział na odcinki (około 6 px) i klasyfikacja po środku odcinka
+    chains = _chains(keep, len(V))
+    ea = np.concatenate([c[:-1] for c in chains])
+    eb = np.concatenate([c[1:] for c in chains])
+    chain_of = np.concatenate([np.full(len(c) - 1, i) for i, c in enumerate(chains)])
+    lengths = np.hypot((U[eb] - U[ea]) * scale, (W[eb] - W[ea]) * scale)
     parts = np.clip(np.ceil(lengths / 6.0), 1, 80).astype(int)
-    edge_of = np.repeat(np.arange(len(keep)), parts)
-    k = np.concatenate([np.arange(c) for c in parts]) if len(parts) else np.zeros(0, int)
-    t0, t1 = (k / parts[edge_of]), ((k + 1) / parts[edge_of])
-    ea, eb = a[edge_of], b[edge_of]
-    su0, sv0, sd0 = (U[ea] + (U[eb] - U[ea]) * t0), (W[ea] + (W[eb] - W[ea]) * t0), (D[ea] + (D[eb] - D[ea]) * t0)
-    su1, sv1 = (U[ea] + (U[eb] - U[ea]) * t1), (W[ea] + (W[eb] - W[ea]) * t1)
+    edge_of = np.repeat(np.arange(len(ea)), parts)
+    offs = np.cumsum(parts) - parts
+    k = np.arange(len(edge_of)) - offs[edge_of]
+    t0, t1 = k / parts[edge_of], (k + 1) / parts[edge_of]
+    a_, b_ = ea[edge_of], eb[edge_of]
+    su0, sv0 = U[a_] + (U[b_] - U[a_]) * t0, W[a_] + (W[b_] - W[a_]) * t0
+    su1, sv1 = U[a_] + (U[b_] - U[a_]) * t1, W[a_] + (W[b_] - W[a_]) * t1
     tm = (t0 + t1) / 2
-    mu, mv, md = (U[ea] + (U[eb] - U[ea]) * tm), (W[ea] + (W[eb] - W[ea]) * tm), (D[ea] + (D[eb] - D[ea]) * tm)
-    cx, cy = np.rint((mu - umin) * scale + 2.0).astype(int), np.rint((vmax - mv) * scale + 2.0).astype(int)
+    mu, mv, md = U[a_] + (U[b_] - U[a_]) * tm, W[a_] + (W[b_] - W[a_]) * tm, D[a_] + (D[b_] - D[a_]) * tm
+    cx, cy = np.floor((mu - umin) * scale + 2.0).astype(int), np.floor((vmax - mv) * scale + 2.0).astype(int)
     visible = np.zeros(len(mu), bool)
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
@@ -293,20 +419,21 @@ def mesh_hlr(vertices, tris, normal, xdir, max_px=2000):
             plane = np.where(nd_ok[tt], plane, td[tt].mean(axis=1))
             tol = base + 1.5 * np.hypot(slope_u[tt], slope_v[tt]) / scale
             visible |= empty | (md >= plane - tol)
-    segments = [(np.array([[su0[i], sv0[i]], [su1[i], sv1[i]]])) for i in range(len(mu))]
+    # łamane: kolejne odcinki tego samego ciągu o tej samej widoczności; wewnątrz prostej krawędzi punkty pośrednie są zbędne
+    seg_chain = chain_of[edge_of]
+    brk = np.ones(len(mu), bool)
+    brk[1:] = (seg_chain[1:] != seg_chain[:-1]) | (visible[1:] != visible[:-1])
+    run_start = np.flatnonzero(brk)
+    run_end = np.append(run_start[1:], len(mu))
+    is_edge_end = (k == parts[edge_of] - 1)
     vis, hid = [], []
-    start = 0
-    for count in parts:                        # kolejne odcinki tej samej krawędzi o tej samej widoczności łączą się w jedną łamaną
-        run, state = [], None
-        for i in range(start, start + count):
-            if state is None or visible[i] != state:
-                if run:
-                    (vis if state else hid).append(np.vstack([run[0][0], *[r[1] for r in run]]))
-                run, state = [], bool(visible[i])
-            run.append(segments[i])
-        if run:
-            (vis if state else hid).append(np.vstack([run[0][0], *[r[1] for r in run]]))
-        start += count
+    for s, e in zip(run_start.tolist(), run_end.tolist()):
+        idx = np.arange(s, e)
+        idx = idx[is_edge_end[idx] | (idx == e - 1)]
+        pts = np.empty((len(idx) + 1, 2))
+        pts[0] = (su0[s], sv0[s])
+        pts[1:, 0], pts[1:, 1] = su1[idx], sv1[idx]
+        (vis if visible[s] else hid).append(pts)
     return vis, hid
 
 

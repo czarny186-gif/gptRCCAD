@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.87 — Szybki rysunek z STL, gwinty spożywcze, Dopasowanie walców, poprawka szkicu
+
+- **Rysunek z STL**: rzut siatki liczony na buforze id/głębi (szybki), linie łączone w długie polilinie (setki zamiast dziesiątek tysięcy odcinków) – edytor rysunku przestaje się zawieszać.
+- **Dopasowanie**: można wskazać powierzchnię walca (wałek ↔ otwór); osie współosiowe, środki się pokrywają także gdy walec jest grubszy od otworu; „Odwróć” i obrót.
+- **Gwint**: nowe rodzaje – Rd DIN 405 do Ø200, butelki PET (PCO 1881/1810), szkło GL, GPI 400, Mason/twist-off, „Własny (Ø × skok)” do 200 mm; śruby i nakrętki, liczba zwojów (wejść) oraz **luz do druku 3D** dla każdego rodzaju gwintu. Wartości butelkowe/słoikowe są orientacyjne – sprawdź z wymiarami zamykanego wieczka.
+- **Dopasowanie szkicu**: poprawiono przenoszenie szkicu pochyłego (środek ramki leżał poza płaszczyzną) – po obrocie strzałkami szkice leżą w tej samej płaszczyźnie, więc nożyczki, łączenie i inne narzędzia działają.
+
 # RCCAD Desktop 0.5.86 — Rysunek techniczny z siatki STL
 
 - **Błąd:** w narzędziu Rysunek (techniczny i automatyczny) nie dało się wskazać obiektu z pliku STL - klikanie siatki kończyło się komunikatem „Kliknij bryłę albo szkic”.

@@ -8,6 +8,7 @@ spowolnić program dziesiątki razy (tysiące ścian śrubowych przy każdym prz
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 
@@ -52,12 +53,64 @@ STANDARDS = {
 }
 
 
+def _rd_sizes():
+    """Rd wg DIN 405 (okrągły, armatura mleczarska i spożywcza): 1/10\" do Rd 14, 1/8\" do Rd 38, 1/6\" od Rd 40 do Rd 200."""
+    out = []
+    for d in (8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 55, 58, 60, 63, 65, 68,
+              70, 72, 75, 78, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180,
+              185, 190, 195, 200):
+        n = 10 if d <= 14 else 8 if d <= 38 else 6
+        out.append((f'Rd {d}×1/{n}"', d, round(INCH / n, 4)))
+    return out
+
+
+def _gpi_sizes():
+    """Wieczka butelek i słoików typu GPI 400 / 410 (wartości orientacyjne: średnica zewnętrzna zwoju T, skok wg rozmiaru)."""
+    out = []
+    for n in (18, 20, 22, 24, 28, 33, 38, 43, 48, 53, 58, 63, 66, 70, 77, 83, 89, 100, 110, 120):
+        t = round(n - (1.0 if n < 40 else 1.4 if n < 70 else 1.8), 2)
+        out.append((f'{n}-400', t, 2.54 if n < 28 else 3.18 if n < 43 else 4.23))
+    return out
+
+
+SPECIAL = {            # kształt zwoju: wysokość zwoju w skokach (h), kąt boku
+    'Rd': dict(h=.5, angle=30), 'PCO': dict(h=.36, angle=40), 'GL': dict(h=.45, angle=40), 'GPI': dict(h=.4, angle=40),
+    'MASON': dict(h=.4, angle=40), 'X': dict(h=.5, angle=30)}
+
+STANDARDS.update({
+    'Rd': dict(title='Okrągły Rd (DIN 405, armatura spożywcza) · do Ø200', angle=30, sizes=_rd_sizes()),
+    'PCO': dict(title='Butelki PET: PCO 1881 / 1810 (napoje)', angle=40, sizes=[
+        ('PCO 1881', 27.43, 2.7), ('PCO 1810', 27.43, 2.7), ('PCO 28 (CSD, orient.)', 27.4, 2.7), ('38 mm PET (orient.)', 37.3, 3.18)]),
+    'GL': dict(title='Szklane butelki / słoiki GL (DIN 168, orientacyjnie)', angle=40, sizes=[
+        ('GL 14', 14, 1.5), ('GL 18', 18, 2.0), ('GL 22', 22, 2.5), ('GL 25', 25, 3.0), ('GL 28', 28, 3.0),
+        ('GL 32', 32, 3.5), ('GL 38', 38, 3.5), ('GL 45', 45, 4.0), ('GL 56', 56, 4.0), ('GL 70', 70, 4.5), ('GL 80', 80, 5.0)]),
+    'GPI': dict(title='Butelki / słoiki GPI 400 (twist, orientacyjnie) · do Ø120', angle=40, sizes=_gpi_sizes()),
+    'MASON': dict(title='Słoiki Mason / twist-off (orientacyjnie)', angle=40, sizes=[
+        ('Mason 70-450', 68.5, 4.23), ('Mason 86-450', 84.5, 4.23), ('Twist-off 66', 64.5, 4.0), ('Twist-off 82', 80.5, 4.0),
+        ('Twist-off 100', 98.0, 4.5), ('Twist-off 110', 107.5, 4.5), ('Twist-off 120', 117.5, 5.0)]),
+    'X': dict(title='Własny (Ø × skok) · do Ø200', angle=30, sizes=[('Ø40×4', 40.0, 4.0)]),
+})
+
+CUSTOM_RE = re.compile(r'^Ø([0-9.]+)×([0-9.]+)$')
+DEPTH = {k: v['h'] for k, v in SPECIAL.items()}
+
+
+def custom_name(d, pitch):
+    return f'Ø{round(float(d), 3):g}×{round(float(pitch), 3):g}'
+
+
 def size(standard, name):
+    if standard == 'X':
+        m = CUSTOM_RE.match(name)
+        if m:
+            return (name, float(m.group(1)), float(m.group(2)))
     return next(s for s in STANDARDS[standard]['sizes'] if s[0] == name)
 
 
 def drill(standard, d, pitch):
     """Średnica otworu pod gwint wewnętrzny (wiertło): dla gwintów 60° d - P, dla rurowego G - średnica rdzenia, dla Tr - d - P."""
+    if standard in DEPTH:
+        return round(d - 2 * DEPTH[standard] * pitch, 3)
     if standard == 'G':
         return round(d - 1.28 * pitch, 3)
     return round(d - pitch, 3)
@@ -65,6 +118,8 @@ def drill(standard, d, pitch):
 
 def core(standard, d, pitch, internal):
     """Średnica rdzenia (dno zwojów) - do rysowania drugiej linii gwintu."""
+    if standard in DEPTH:
+        return d - 2 * DEPTH[standard] * pitch
     if standard == 'G':
         return d - 1.28 * pitch
     if standard == 'Tr':
@@ -77,10 +132,13 @@ def bore(standard, d, pitch, internal):
     return drill(standard, d, pitch) if internal else float(d)
 
 
-def fit(standard, diameter, internal):
+def fit(standard, diameter, internal, pitch=3.0):
     """Rozmiar gwintu najlepiej pasujący do otworu / wałka o danej średnicy: (nazwa, pasuje?) - pasuje, gdy różnica
     jest w tolerancji wykonania (do 0.15 skoku, min. 0.05 mm)."""
     best, err = None, None
+    if standard == 'X':
+        d = diameter + (2 * DEPTH['X'] * pitch if internal else 0)       # własny: Ø nominalna wynika ze średnicy otworu / wałka
+        return custom_name(d, pitch), True
     for name, d, p in STANDARDS[standard]['sizes']:
         e = abs(bore(standard, d, p, internal) - diameter)
         if err is None or e < err:
@@ -304,7 +362,7 @@ def thread_lines(thread):
     t0, t1 = float(thread['start']), float(thread['end'])
     if t1 - t0 < 1e-6:
         return np.zeros((0, 2, 3), np.float32)
-    pitch = float(thread['pitch'])
+    pitch = float(thread['pitch']) * int(thread.get('starts', 1) or 1)       # skok linii śrubowej = skok × liczba zwojów
     turns = (t1 - t0) / pitch
     shown = pitch if turns <= MAX_TURNS else (t1 - t0) / MAX_TURNS
     helper = np.array([1.0, 0, 0]) if abs(axis[0]) < .9 else np.array([0, 1.0, 0])
@@ -335,7 +393,7 @@ def thread_lines(thread):
     return np.concatenate(segs).astype(np.float32)
 
 
-def make_thread(info, standard, name, hand, start, end):
+def make_thread(info, standard, name, hand, start, end, clearance=0.0, starts=1):
     """Opis gwintu zapisywany przy bryle (wszystko w liczbach - zapis w pliku, przenoszenie z bryłą)."""
     _, d, pitch = size(standard, name)
     internal = bool(info['internal'])
@@ -343,7 +401,8 @@ def make_thread(info, standard, name, hand, start, end):
     other = d if internal else core(standard, d, pitch, internal)
     return dict(standard=standard, size=name, d=float(d), pitch=float(pitch), hand=hand, internal=internal,
                 origin=[float(c) for c in info['origin']], axis=[float(c) for c in info['axis']],
-                radius=float(radius), other=float(other), start=float(start), end=float(end))
+                radius=float(radius), other=float(other), start=float(start), end=float(end),
+                clearance=float(clearance), starts=int(max(1, starts)))
 
 
 def transformed(thread, matrix):
@@ -402,6 +461,12 @@ def _profile(thread):
         w_crest = p / 8
     depth = abs(r_root - r_crest)
     w_root = min(.9 * p, w_crest + 2 * depth * math.tan(angle))
+    c = float(thread.get('clearance', 0) or 0)       # luz do druku 3D: nakrętka powiększona, śruba pomniejszona (promieniowo)
+    if c:
+        shift = c if internal else -c
+        r_root, r_crest = r_root + shift, r_crest + shift
+        w_crest = max(.05, w_crest - c * math.tan(angle))        # luz na bokach zwoju
+        w_root = max(w_crest + .05, w_root - 2 * c * math.tan(angle))
     return r_root, r_crest, w_root, w_crest
 
 
@@ -419,18 +484,21 @@ def real_shape(shape, threads):
         base = np.asarray(thread['origin'], float) + axis * float(thread['start'])
         # rdzeń: otwór poszerzony do średnicy nominalnej / wałek ztoczony do rdzenia - na długości gwintu
         if thread['internal']:
-            hollow = cq.Solid.makeCylinder(thread['d'] / 2, length, cq.Vector(*base), cq.Vector(*axis))
+            hollow = cq.Solid.makeCylinder(r_root - OVERLAP, length, cq.Vector(*base), cq.Vector(*axis))
         else:
             outer = max(thread['d'] / 2, thread['radius']) + .5
             hollow = cq.Solid.makeCylinder(outer, length, cq.Vector(*base), cq.Vector(*axis)).cut(
                 cq.Solid.makeCylinder(r_root + OVERLAP, length, cq.Vector(*base), cq.Vector(*axis)))
         shape = kernel.boolean('subtract', shape, [hollow])
         # zwoje w układzie osi Z, potem na oś gwintu; profil cały w zakresie gwintu
-        ridge = _ridge(thread['pitch'], length - w_root, r_root, r_crest, w_root, w_crest, thread.get('hand', 'right') == 'left')
-        ridge = ridge.translate((0, 0, w_root / 2))
+        starts = int(thread.get('starts', 1) or 1)
         rotation = kernel.rotation_between([0, 0, 1], axis)
-        ridge = kernel.transformed(ridge, rotation, base)
-        shape = kernel.boolean('union', shape, [ridge])
+        ridges = []
+        for k in range(starts):                  # gwint wielozwojny: kolejne zwoje obrócone o 360°/n, skok linii = skok × n
+            ridge = _ridge(thread['pitch'] * starts, length - w_root, r_root, r_crest, w_root, w_crest, thread.get('hand', 'right') == 'left')
+            ridge = ridge.translate((0, 0, w_root / 2)).rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), 360.0 * k / starts)
+            ridges.append(kernel.transformed(ridge, rotation, base))
+        shape = kernel.boolean('union', shape, ridges)
     return shape
 
 
@@ -475,5 +543,5 @@ def cut_threads(base, tool_threads):
         if hi - lo <= t['pitch'] * .5:
             continue
         out.append(dict(t, internal=True, radius=float(t['d']) / 2, other=float(core(t['standard'], t['d'], t['pitch'], True)),
-                        start=lo, end=hi))
+                        start=lo, end=hi, clearance=0.0))
     return out

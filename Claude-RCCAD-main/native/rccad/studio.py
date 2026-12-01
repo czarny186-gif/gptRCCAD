@@ -1176,6 +1176,24 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.th_size = QComboBox()
         self.th_size.setMaxVisibleItems(16)
         self._field(lay, 'Rozmiar', self.th_size)
+        self.th_custom_box = QWidget()          # własny gwint: średnica nominalna i skok (do 200 mm)
+        box = QVBoxLayout(self.th_custom_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(6)
+        self.th_cd = _spin(40, 3, 200, 2, 1)
+        self.th_cd.setToolTip('Średnica nominalna własnego gwintu (zwój zewnętrzny śruby / dno zwoju nakrętki), do 200 mm.')
+        self._field(box, 'Średnica nominalna (mm)', self.th_cd)
+        self.th_cp = _spin(4, .2, 20, 2, .25)
+        self.th_cp.setToolTip('Skok zwoju własnego gwintu (odległość między sąsiednimi zwojami).')
+        self._field(box, 'Skok (mm)', self.th_cp)
+        lay.addWidget(self.th_custom_box)
+        self.th_starts = _spin(1, 1, 6, 0, 1)
+        self.th_starts.setToolTip('Liczba zwojów (gwint wielozwojny): np. 2-4 w nakrętkach butelek. 1 = zwykły gwint jednozwojny.')
+        self._field(lay, 'Liczba zwojów (wejść)', self.th_starts)
+        self.th_clear = _spin(0, 0, 1.5, 2, .05)
+        self.th_clear.setToolTip('Luz do druku 3D (promieniowo, mm): śruba pomniejszona, nakrętka powiększona o tę wartość - '
+                                 'gwint nie jest za ciasny. FDM: 0.15-0.3, żywica / SLA: 0.05-0.15. 0 = wymiar nominalny.')
+        self._field(lay, 'Luz do druku 3D (mm)', self.th_clear)
         self.th_info = QLabel('—')
         self.th_info.setObjectName('readout')
         self.th_info.setWordWrap(True)
@@ -1224,6 +1242,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.th_extent.currentIndexChanged.connect(lambda *_: self._th_update())
         self.th_length.valueChanged.connect(lambda *_: self._th_update())
         self.th_offset.valueChanged.connect(lambda *_: self._th_update())
+        self.th_cd.valueChanged.connect(lambda *_: self._th_custom_changed())
+        self.th_cp.valueChanged.connect(lambda *_: self._th_custom_changed())
+        self.th_starts.valueChanged.connect(lambda *_: self._th_update())
+        self.th_clear.valueChanged.connect(lambda *_: self._th_update())
         self._th_standard_changed()
 
         # --- blacha: konwersja i kołnierz ---
@@ -1550,6 +1572,12 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 spin_row.addWidget(self.mt_angle, 1)
                 spin_row.addWidget(self.mt_right)
                 lay.addLayout(spin_row)
+            if key == 'mate':
+                self.mt_flip = QPushButton('Odwróć kierunek walca (180°)')
+                self.mt_flip.setCheckable(True)
+                self.mt_flip.setToolTip('Walec (otwór, wałek) wskazany w obu bryłach układa się współosiowo, w środku drugiego; ten przycisk odwraca go o 180° wzdłuż osi.')
+                self.mt_flip.toggled.connect(lambda *_: self.update_mate_preview() if 'target' in self.mt_pick else None)
+                lay.addWidget(self.mt_flip)
             plane_on = QPushButton('Połóż na płaszczyźnie')
             plane_on.setCheckable(True)
             plane_on.setToolTip('Zamiast ściany drugiej bryły wskaż jedną z trzech płaszczyzn (XY, XZ, YZ): wybrana ściana przeskoczy\n'
@@ -3093,7 +3121,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         na, nb = np.asarray(fa.normal, float), np.asarray(fb.normal, float)
         if abs(abs(float(na @ nb)) - 1) > 1e-6:
             return False
-        return abs(float((np.asarray(fb.origin, float) - np.asarray(fa.origin, float)) @ na)) < 1e-4
+        return abs(float((np.asarray(fb.origin, float) - np.asarray(fa.origin, float)) @ na)) < 1e-3
 
     def _edge_line(self):
         hit = self._cursor_edge()
@@ -8468,6 +8496,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.mt_spin = 0.0
         if hasattr(self, 'mt_angle'):
             self.mt_angle.setText('0°')
+        if getattr(self, 'mt_flip', None) is not None:
+            self.mt_flip.blockSignals(True);self.mt_flip.setChecked(False);self.mt_flip.blockSignals(False)
         self.view.set_preview_mesh(None)
         self._mt_update()
 
@@ -8479,13 +8509,18 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         if body is None or body.kind not in ('solid', 'mesh'):
             self.toast('Kliknij płaską ścianę bryły.')
             return
+        pick = None
         try:
             face, normal = self.view.face_at(body,hit)
         except kernel.CadError:
-            self.toast('Wybierz płaską ścianę.')
-            return
-        normal = hist.outward_normal(body.shape, face, normal)
-        pick = dict(id=body.id, face=face, normal=tuple(float(c) for c in normal), point=tuple(float(c) for c in hit[2]))
+            info = self._mt_cylinder_at(body, hit)
+            if info is None:
+                self.toast('Wybierz płaską ścianę albo walcową (otwór, wałek).')
+                return
+            pick = dict(id=body.id, face=info.pop('_face'), cyl=info, point=tuple(float(c) for c in hit[2]))
+        if pick is None:
+            normal = hist.outward_normal(body.shape, face, normal)
+            pick = dict(id=body.id, face=face, normal=tuple(float(c) for c in normal), point=tuple(float(c) for c in hit[2]))
         moving = self.mt_pick.get('moving')
         if moving is None or body.id == moving['id'] or self.mt_plane_on.isChecked():
             self.mt_pick['moving'] = pick
@@ -8496,21 +8531,40 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self._hover_key = None
         self._mt_update()
 
+    def _mt_cylinder_at(self, body, hit):
+        """Walcowa ściana (otwór albo wałek) pod kliknięciem - opis osi i zakresu + ściana do podświetlenia; None, gdy to nie walec
+        (siatki STL nie mają walców: tam działa tylko dopasowanie płaskich ścian)."""
+        if body.kind != 'solid' or kernel.is_triangle_mesh(body.shape):
+            return None
+        from . import threads as thr
+        index = thr.face_index_at(body.shape, hit[2])
+        info = thr.cylinder_info(body.shape, index) if index is not None else None
+        if info is None:
+            return None
+        return dict(info, _face=body.shape.Faces()[index])
+
+    def _mt_ref(self, pick, body):
+        """Zapis wskazanej ściany: płaskiej (normalna, punkt) albo walcowej (oś, promień, zakres)."""
+        if pick.get('cyl') is not None:
+            return hist.cyl_ref(pick['cyl'])
+        return hist.face_ref(pick['face'], pick['normal'], pick['point'], body.shape)
+
     def _mt_recipe(self):
         mv, tg = self.mt_pick.get('moving'), self.mt_pick.get('target')
         if mv is None or tg is None:
             return None
         a = self.document.get(mv['id'])
         if tg.get('plane'):
-            recipe = dict(type='mate', mode=self.mode, id=a.id, plane=tg['plane'],
-                          face=hist.face_ref(mv['face'], mv['normal'], mv['point'], a.shape))
+            if mv.get('cyl') is not None:
+                return None
+            recipe = dict(type='mate', mode=self.mode, id=a.id, plane=tg['plane'], face=self._mt_ref(mv, a))
         else:
             b = self.document.get(tg['id'])
-            recipe = dict(type='mate', mode=self.mode, id=a.id, target=b.id,
-                          face=hist.face_ref(mv['face'], mv['normal'], mv['point'], a.shape),
-                          tface=hist.face_ref(tg['face'], tg['normal'], tg['point'], b.shape))
+            recipe = dict(type='mate', mode=self.mode, id=a.id, target=b.id, face=self._mt_ref(mv, a), tface=self._mt_ref(tg, b))
         if self.mode == 'mate' and getattr(self, 'mt_spin', 0.0):
             recipe['spin'] = float(self.mt_spin)
+        if self.mode == 'mate' and getattr(self, 'mt_flip', None) is not None and self.mt_flip.isChecked():
+            recipe['flip'] = True
         members = [i for i in self._group_ids(a.id) if (m := self.document.get(i)) is not None and m.kind in ('solid', 'mesh')]
         if len(members) > 1:
             recipe['ids'] = members        # połączone bryły / grupa przesuwają się razem z klikniętą
@@ -8532,6 +8586,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         meshes = [kernel.display_mesh(p['face']) for p in (mv, tg) if p and p.get('face') is not None]
         self.view.set_selection_meshes(meshes)
         status.setText('Zastosuj (Enter) przesuwa pierwszą bryłę.' if done else ('Teraz kliknij ścianę innej bryły.' if a else 'Kliknij ścianę bryły, która ma się przesunąć.'))
+        if mv and tg and mv.get('cyl') and tg.get('cyl'):
+            ra, rb = mv['cyl']['radius'], tg['cyl']['radius']
+            note = ' Walec jest grubszy niż otwór - bryły będą się nakładać.' if mv['cyl']['internal'] != tg['cyl']['internal'] and ((ra > rb) == bool(tg['cyl']['internal'])) and abs(ra - rb) > 1e-6 else ''
+            status.setText(f"Współosiowo: Ø{2 * ra:.2f} i Ø{2 * rb:.2f}, środki ścian walcowych się spotykają (przycisk odwraca kierunek).{note}")
         self._mt_resize_panel()
         self.refresh()
         self.update_mate_preview()
@@ -9160,15 +9218,49 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
     # ---------- gwint ----------
     def _th_standard_changed(self):
         from . import threads as th
+        standard = self.th_standard.currentData()
+        custom = standard == 'X'
+        self.th_custom_box.setVisible(custom)
         current = self.th_size.currentData()
         self.th_size.blockSignals(True)
         self.th_size.clear()
-        for name, d, pitch in th.STANDARDS[self.th_standard.currentData()]['sizes']:
-            self.th_size.addItem(f'{name}   (skok {pitch:.3g} mm)', name)
+        if custom:
+            name = th.custom_name(self.th_cd.value(), self.th_cp.value())
+            self.th_size.addItem(name, name)
+        else:
+            for name, d, pitch in th.STANDARDS[standard]['sizes']:
+                self.th_size.addItem(f'{name}   (skok {pitch:.3g} mm)', name)
         index = self.th_size.findData(current)
         self.th_size.setCurrentIndex(index if index >= 0 else min(8, self.th_size.count() - 1))
         self.th_size.blockSignals(False)
         self._th_fit()
+
+    def _th_custom_changed(self):
+        """Własny gwint: średnica / skok z pól jako jedyny „rozmiar”."""
+        from . import threads as th
+        if getattr(self, '_th_auto_set', False) or self.th_standard.currentData() != 'X':
+            return
+        name = th.custom_name(self.th_cd.value(), self.th_cp.value())
+        self.th_size.blockSignals(True)
+        self.th_size.clear()
+        self.th_size.addItem(name, name)
+        self.th_size.blockSignals(False)
+        self._th_size_changed()
+
+    def _th_load_custom(self, name):
+        """Wpisuje średnicę i skok własnego gwintu z nazwy „Ø60×4” do pól (bez wyzwalania przeliczeń)."""
+        from . import threads as th
+        _, d, pitch = th.size('X', name)
+        self._th_auto_set = True
+        for w, v in ((self.th_cd, d), (self.th_cp, pitch)):
+            w.blockSignals(True)
+            w.setValue(v)
+            w.blockSignals(False)
+        self.th_size.blockSignals(True)
+        self.th_size.clear()
+        self.th_size.addItem(name, name)
+        self.th_size.blockSignals(False)
+        self._th_auto_set = False
 
     def _th_size_changed(self):
         if getattr(self, '_th_auto_set', False):
@@ -9186,10 +9278,14 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         """Automatyczne dopasowanie: rozmiar gwintu do średnicy wybranego otworu / wałka."""
         from . import threads as th
         if self.th_pick is not None and self.th_auto.isChecked():
-            name, _ = th.fit(self.th_standard.currentData(), 2 * self.th_pick['info']['radius'], self._th_internal())
-            self._th_auto_set = True
-            self.th_size.setCurrentIndex(self.th_size.findData(name))
-            self._th_auto_set = False
+            standard = self.th_standard.currentData()
+            name, _ = th.fit(standard, 2 * self.th_pick['info']['radius'], self._th_internal(), self.th_cp.value())
+            if standard == 'X':
+                self._th_load_custom(name)
+            else:
+                self._th_auto_set = True
+                self.th_size.setCurrentIndex(self.th_size.findData(name))
+                self._th_auto_set = False
         self._th_update()
 
     def _th_spec(self, pick=None):
@@ -9209,8 +9305,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             end = min(start + self.th_length.value(), t1)
         standard, name = self.th_standard.currentData(), self.th_size.currentData()
         if not primary and self.th_auto.isChecked():
-            name = th.fit(standard, 2 * info['radius'], info['internal'])[0]
-        thread = th.make_thread(info, standard, name, self.th_hand.currentData(), start, end)
+            name = th.fit(standard, 2 * info['radius'], info['internal'], self.th_cp.value())[0]
+        thread = th.make_thread(info, standard, name, self.th_hand.currentData(), start, end, self.th_clear.value(),
+                                int(self.th_starts.value()))
         _, d, pitch = th.size(standard, name)
         want = th.bore(standard, d, pitch, info['internal'])
         return dict(info=info, thread=thread, want=want, change=abs(want - 2 * info['radius']) > 1e-3, d=d, pitch=pitch)
@@ -9240,7 +9337,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         info, thread = spec['info'], spec['thread']
         length = thread['end'] - thread['start']
         kind = 'otwór' if info['internal'] else 'wałek'
-        self.th_info.setText(f"{th.label(thread)} · skok {spec['pitch']:.3g} mm · długość {length:.2f} mm\n"
+        self.th_info.setText(f"{th.label(thread)} · skok {spec['pitch']:.3g} mm · długość {length:.2f} mm"
+                             + (f" · luz {thread['clearance']:g} mm" if thread.get('clearance') else '') + "\n"
                              f"{kind} Ø{2 * info['radius']:.2f}" + (f" → Ø{spec['want']:.2f}" if spec['change'] else ' (pasuje)'))
         if not self.th_pick['info']['full']:
             self.th_status.setText('To nie jest pełny walec - gwint wymaga pełnego otworu albo wałka.')
@@ -9291,6 +9389,12 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         if hid == 'thD':
             target = d0 + 2 * delta
             standard = self.th_standard.currentData()
+            if standard == 'X':
+                self.th_auto.blockSignals(True)
+                self.th_auto.setChecked(False)
+                self.th_auto.blockSignals(False)
+                self.th_cd.setValue(round(min(200.0, max(3.0, target)), 2))
+                return
             name = min(th.STANDARDS[standard]['sizes'], key=lambda s: abs(s[1] - target))[0]
             if name != self.th_size.currentData():
                 self.th_auto.blockSignals(True)
@@ -9381,7 +9485,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         def item(pick, spec):
             info, thread = spec['info'], spec['thread']
             return dict(id=pick['id'], cylinder=dict(origin=info['origin'], axis=info['axis'], radius=info['radius'], internal=info['internal']),
-                        spec=dict(standard=thread['standard'], size=thread['size'], hand=thread['hand'], start=thread['start'], end=thread['end']),
+                        spec=dict(standard=thread['standard'], size=thread['size'], hand=thread['hand'], start=thread['start'], end=thread['end'],
+                                      clearance=thread.get('clearance', 0.0), starts=thread.get('starts', 1)),
                         adjust=bool(spec['change']))
 
         items = [item(p, self._th_spec(p)) for p in self.th_extra] + [item(self.th_pick, spec)]
