@@ -4548,7 +4548,7 @@ class StudioTests(unittest.TestCase):
         w.set_mode('extrude')
         for p in ((40,30,0),(0,0,0),(10,5,0)):
             src=w._profile_at(*w.view.project_one(p));self.assertEqual(src['kind'],'region');self.assertAlmostEqual(src['face'].Area(),100*80,3)
-        w.ex_profiles=[src];w.ex_value.setValue(10);w._ex_spec_timer.stop();w.apply_extrude();self.wait()
+        w.ex_profiles=[src];w.ex_value.setValue(10);w._ex_op_manual=True;w.ex_op.setCurrentIndex(w.ex_op.findData('new'));w._ex_spec_timer.stop();w.apply_extrude();self.wait()
         new=[x for x in w.document.bodies if x.kind=='solid' and x.id!=cyl.id];self.assertEqual(len(new),1)
         self.assertAlmostEqual(new[0].shape.Volume(),100*80*10,2)
         op=w.document.infos()[0][-1]['op'];self.assertEqual(set(op['profiles'][0]['ignore']),{cyl.id,circ.id})
@@ -7114,8 +7114,8 @@ class StudioTests(unittest.TestCase):
 
     def test_defaults_and_auto_new_body(self):
         w=self.w;self.sketch('rect',(0,0),(10,10));w.set_mode('extrude');self.pick_sketch_profile(w.document.bodies[0])
-        self.assertEqual(w.ex_value.value(),10);self.assertEqual(w.ex_op.currentData(),'new')
-        w.set_mode('mod');self.assertEqual(w.mod_size.value(),2)
+        self.assertEqual(w.ex_value.value(),1);self.assertEqual(w.ex_op.currentData(),'new')
+        w.set_mode('mod');self.assertEqual(w.mod_size.value(),1)
 
     def test_tab_numeric_edit_polygon_sides_and_clear_all(self):
         w=self.w

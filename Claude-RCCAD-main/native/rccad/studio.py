@@ -4803,7 +4803,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self._ex_op_manual = False
             for spin in (self.ex_value, self.ex_second):
                 spin.blockSignals(True)
-                spin.setValue(1.0 if any(p.get('surface') for p in self.ex_profiles) else 10.0)
+                spin.setValue(1.0 if any(p.get('surface') for p in self.ex_profiles) else 1.0)
                 spin.blockSignals(False)
         self._auto_extrude_op()
         self._timers['extrude'].setInterval(120 if any(p.get('surface') for p in self.ex_profiles) else 16)
