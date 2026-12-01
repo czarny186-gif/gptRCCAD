@@ -8073,7 +8073,7 @@ class StudioTests(unittest.TestCase):
         from rccad import shortcuts as sc, gridsettings_ui as gs
         w=self.w;v=w.view
         self.assertEqual((v.grid_w,v.grid_h),(220.0,220.0))
-        for b in (w.pad_buttons['move'],w.grid_button,w.persp_button,w.hist_button,w.kbd_button):self.assertEqual((b.width(),b.height()),(40,40))
+        for b in (w.pad_buttons['move'],w.grid_button,w.persp_button,w.hist_button,w.kbd_button):self.assertEqual((b.width(),b.height()),(30,30))
         w.open_grid_settings();d=w._grid_dialog
         d.alpha.setValue(40);d.density.setValue(5);d.width_spin.setValue(300);d.height_spin.setValue(150)
         self.assertEqual((v.grid_w,v.grid_h,v.grid_density),(300.0,150.0,5));self.assertAlmostEqual(v.grid_alpha,.4)    # na żywo
