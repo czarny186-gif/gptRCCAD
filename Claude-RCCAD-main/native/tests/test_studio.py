@@ -19,7 +19,7 @@ import unittest
 from rccad import twist as tw, twist_occ
 from dataclasses import replace
 from unittest.mock import patch
-from PySide6.QtCore import QEvent,Qt
+from PySide6.QtCore import QEvent,Qt,QPoint
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication,QMessageBox,QCheckBox,QLabel,QToolButton,QSpinBox
 from rccad import kernel as k
@@ -7394,6 +7394,30 @@ class StudioTests(unittest.TestCase):
                 self.assertLess(float(np.linalg.norm(c)),1e-6)                                    # środek ciężkości = środek przekroju
                 self.assertTrue(all(any(np.allclose(2*c-p,q,atol=1e-6) for q in pts) for p in pts))   # symetria środkowa
                 if cnt==1:self.assertLess(float(np.linalg.norm(pts[0])),1e-6)
+
+    # 0.5.91: nachylone cięcie, przewijany panel, blokada obracania nad okienkami, zwijany pasek
+    def test_split_tilt_panel_scroll_pad_fold_and_panel_mouse(self):
+        w=self.w;box=Body('Pudełko',k.box(80,50,30)).prepared();w.document.commit([box]);w.refresh()
+        w.set_mode('split');w.sp_id=box.id;w.sp_method.setCurrentIndex(0);w.sp_plane.setCurrentIndex(0);w.resize(1300,700);w.show();self.wait()
+        self.assertIsNotNone(w.sp_panel.scroll)
+        self.assertLessEqual(w.sp_panel.y()+w.sp_panel.height(),w.view.height())             # panel mieści się w oknie (reszta przewijana)
+        r=w._split_recipe();self.assertNotIn('tilt',r);self.assertTrue(np.allclose(r['normal'],(0,0,1)))
+        w.sp_tilt[0].setValue(30);r=w._split_recipe();n=np.array(r['normal'])
+        self.assertAlmostEqual(float(np.linalg.norm(n)),1,6);self.assertAlmostEqual(abs(n[2]),np.cos(np.radians(30)),6)
+        w.apply_split();self.wait()
+        solids=[b for b in w.document.bodies if b.kind=='solid'];self.assertEqual(len(solids),2)
+        self.assertAlmostEqual(sum(b.shape.Volume() for b in solids),80*50*30,1)
+        w.set_mode(None)
+        # pasek na dole: zwijanie
+        wide=w.pad.width();w._pad_fold_toggle();self.assertLess(w.pad.width(),wide);self.assertFalse(w.kbd_button.isVisibleTo(w.pad))
+        w._pad_fold_toggle();self.assertTrue(w.kbd_button.isVisibleTo(w.pad))
+        # mysz nad okienkiem nie obraca widoku
+        from PySide6.QtTest import QTest
+        w.set_mode('split');self.wait();az=w.view.opts['azimuth']
+        pt=w.sp_panel.mapTo(w.view,w.sp_panel.rect().center())
+        QTest.mousePress(w.view,Qt.LeftButton,Qt.NoModifier,pt)
+        QTest.mouseMove(w.view,pt+QPoint(60,40));QTest.mouseRelease(w.view,Qt.LeftButton,Qt.NoModifier,pt+QPoint(60,40))
+        self.assertEqual(w.view.opts['azimuth'],az)
 
     # 0.5.88: Przetnij bryłę z łącznikami - męska / żeńska strona, rodzaje, ilość i luz do druku 3D
     def test_split_with_joints_male_female_and_printing_clearance(self):

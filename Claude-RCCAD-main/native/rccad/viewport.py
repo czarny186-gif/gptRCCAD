@@ -868,6 +868,7 @@ class CadView(gl.GLViewWidget):
         self._cache = {}              # id bryły -> (klucz, elementy GL): bez przebudowy całej sceny przy każdej zmianie
         self._parts = {}              # id bryły -> wypełnienie i linie z kluczami (wypełnienie zostaje przy zmianie koloru)
         self._solid_batches = {}      # stałe szyki rysowane wspólnym buforem zamiast setkami wywołań GL
+        self._panel_press = False
         self.overlay = Overlay2D(self)
         self.overlay.setGeometry(0, 0, self.width(), self.height())
         self.overlay.raise_()
@@ -2541,7 +2542,26 @@ class CadView(gl.GLViewWidget):
         self.dim_layout()
         self.overlay.update()
 
+    def _over_panel(self, event):
+        """Zdarzenie myszy przekazane z okienka (panel opcji, lista Obiekty, paski) leżącego nad widokiem - nie może obracać ani zaznaczać."""
+        pt = event.position().toPoint()
+        for w in self.children():
+            if isinstance(w, QWidget) and w.isVisible() and not w.testAttribute(Qt.WA_TransparentForMouseEvents) and w.geometry().contains(pt):
+                return True
+        return False
+
+    def wheelEvent(self, event):
+        pt = event.position().toPoint() if hasattr(event, 'position') else event.pos()
+        for w in self.children():
+            if isinstance(w, QWidget) and w.isVisible() and not w.testAttribute(Qt.WA_TransparentForMouseEvents) and w.geometry().contains(pt):
+                event.accept()
+                return
+        super().wheelEvent(event)
+
     def mouseMoveEvent(self, event):
+        if self._panel_press:
+            event.accept()
+            return
         pos = event.position()
         buttons = event.buttons()
         if self._hook_active:
@@ -2628,6 +2648,10 @@ class CadView(gl.GLViewWidget):
             self._hover_key = None  # podświetlenie jest tylko pomocnicze
 
     def mousePressEvent(self, event):
+        if self._over_panel(event):
+            self._panel_press = True
+            event.accept()
+            return
         self._drag_position = event.position()
         if event.buttons() & Qt.MiddleButton:
             # kółko (samo albo razem z lewym przyciskiem) przesuwa obraz - nie rysuje i nie zaznacza
@@ -2695,6 +2719,9 @@ class CadView(gl.GLViewWidget):
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
+        if self._over_panel(event):
+            event.accept()
+            return
         if event.button() == Qt.LeftButton and self.click_mode and not event.modifiers() & Qt.ShiftModifier:
             self._dbl = True
             self.viewDoubleClicked.emit(event.position().x(), event.position().y())
@@ -2703,6 +2730,11 @@ class CadView(gl.GLViewWidget):
         super().mouseDoubleClickEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self._panel_press:
+            if not event.buttons():
+                self._panel_press = False
+            event.accept()
+            return
         if self._dbl:
             self._dbl = False
             event.accept()

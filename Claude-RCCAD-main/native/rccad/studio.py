@@ -185,6 +185,24 @@ class _HistChip(QToolButton):
 
 
 
+def _tilted_normal(normal, a, b):
+    """Normalna płaszczyzny obrócona o a stopni wokół pierwszej i b stopni wokół drugiej osi leżącej w tej płaszczyźnie."""
+    n = np.array(normal, float)
+    n = n / np.linalg.norm(n)
+    ref = np.array((0., 0., 1.)) if abs(n[2]) < .9 else np.array((1., 0., 0.))
+    u = np.cross(n, ref)
+    u /= np.linalg.norm(u)
+    v = np.cross(n, u)
+
+    def rot(vec, axis, deg):
+        t = np.radians(deg)
+        return vec * np.cos(t) + np.cross(axis, vec) * np.sin(t) + axis * (axis @ vec) * (1 - np.cos(t))
+    n = rot(n, u, a)
+    v = rot(v, u, a)
+    n = rot(n, v, b)
+    return [float(c) for c in n / np.linalg.norm(n)]
+
+
 def _spin(value, low=-1e6, high=1e6, decimals=3, step=1.0):
     box = QDoubleSpinBox()
     box.setRange(low, high)
@@ -398,6 +416,20 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             frame.scroll, frame.footer = (area, body), footer
             return frame, inner
         return frame, lay
+
+    def _pad_fold_toggle(self):
+        """Zwija dolny pasek narzędzi (przesuń, obróć, siatka, perspektywa, historia, skróty) do małego znacznika - i rozwija z powrotem."""
+        fold = not getattr(self, '_pad_folded', False)
+        self._pad_folded = fold
+        lay = self.pad.layout()
+        for i in range(lay.count()):
+            w = lay.itemAt(i).widget()
+            if w is not None and w is not self.pad_fold:
+                w.setVisible(not fold)
+        self.pad_fold.setText('›' if fold else '‹')
+        self.pad.adjustSize()
+        W, H = self.view.width(), self.view.height()
+        self.pad.move((W - self.pad.width()) // 2, H - 113 - self.pad.height())
 
     def _fit_panel(self, frame, top):
         """Panel z przewijaną treścią: wysokość tylko taka, jak trzeba, ale nie niżej niż do paska historii (przyciski zawsze widoczne)."""
@@ -700,27 +732,36 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.pad = QFrame(v)
         self.pad.setObjectName('bar')
         pl = QHBoxLayout(self.pad)
-        pl.setContentsMargins(6, 6, 6, 6)
-        pl.setSpacing(6)
+        pl.setContentsMargins(4, 4, 4, 4)
+        pl.setSpacing(4)
         self.pad_buttons = {}
+        self.pad_fold = QToolButton()
+        self.pad_fold.setText('‹')
+        self.pad_fold.setFixedSize(14, 30)
+        self.pad_fold.setCursor(Qt.PointingHandCursor)
+        self.pad_fold.setToolTip('Zwiń / rozwiń pasek narzędzi')
+        self.pad_fold.setStyleSheet('QToolButton{border:none;background:transparent;color:#4d6479;font-size:16px;font-weight:700;border-radius:6px;}'
+                                    'QToolButton:hover{background:#e3edf7;color:#187ac1;}')
+        self.pad_fold.clicked.connect(lambda _=False: self._pad_fold_toggle())
+        pl.addWidget(self.pad_fold)
         for name, tip in (('move', 'Przesuń zaznaczony element w osiach X, Y, Z'), ('rotate', 'Obróć zaznaczony element')):
             button = QToolButton()
             button.setObjectName('padTool')
-            button.setIcon(ui.style_icon(name, 26))
-            button.setIconSize(QSize(26, 26))
+            button.setIcon(ui.style_icon(name, 20))
+            button.setIconSize(QSize(20, 20))
             button.setCheckable(True)
-            button.setFixedSize(40, 40)
+            button.setFixedSize(30, 30)
             button.setToolTip(tip)
             button.clicked.connect(lambda _=False, n=name: self.toggle_mode(n))
             pl.addWidget(button)
             self.pad_buttons[name] = button
         self.grid_button = QToolButton()
         self.grid_button.setObjectName('padTool')
-        self.grid_button.setIcon(ui.style_icon('grid', 26))
-        self.grid_button.setIconSize(QSize(26, 26))
+        self.grid_button.setIcon(ui.style_icon('grid', 20))
+        self.grid_button.setIconSize(QSize(20, 20))
         self.grid_button.setCheckable(True)
         self.grid_button.setChecked(True)
-        self.grid_button.setFixedSize(40, 40)
+        self.grid_button.setFixedSize(30, 30)
         self.grid_button.setToolTip('Pokaż / ukryj siatkę')
         self.grid_button.toggled.connect(lambda on: self.view.set_grid_visible(on))
         grid_box = QWidget()
@@ -730,7 +771,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         gb.addWidget(self.grid_button)
         self.grid_arrow = QToolButton()
         self.grid_arrow.setText('▾')
-        self.grid_arrow.setFixedSize(13, 40)
+        self.grid_arrow.setFixedSize(11, 30)
         self.grid_arrow.setCursor(Qt.PointingHandCursor)
         self.grid_arrow.setToolTip('Ustawienia siatki: wyrazistość, gęstość, wymiar')
         self.grid_arrow.setStyleSheet('QToolButton{border:none;background:transparent;color:#4d6479;font-size:11px;border-radius:6px;}'
@@ -740,10 +781,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         pl.addWidget(grid_box)
         self.persp_button = QToolButton()
         self.persp_button.setObjectName('padTool')
-        self.persp_button.setIcon(ui.style_icon('persp', 26))
-        self.persp_button.setIconSize(QSize(26, 26))
+        self.persp_button.setIcon(ui.style_icon('persp', 20))
+        self.persp_button.setIconSize(QSize(20, 20))
         self.persp_button.setCheckable(True)
-        self.persp_button.setFixedSize(40, 40)
+        self.persp_button.setFixedSize(30, 30)
         self.persp_button.setToolTip('Perspektywa włączona / wyłączona. Bez perspektywy (domyślnie) bryły wyglądają jak na rysunku: '
                                      'na widoku prosto na płaszczyznę ścianki zasłaniają to, co jest za nimi.')
         view_settings = settings.read('view') or {}
@@ -753,18 +794,18 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         pl.addWidget(self.persp_button)
         self.hist_button = QToolButton()
         self.hist_button.setObjectName('padTool')
-        self.hist_button.setIcon(ui.style_icon('history', 26))
-        self.hist_button.setIconSize(QSize(26, 26))
+        self.hist_button.setIcon(ui.style_icon('history', 20))
+        self.hist_button.setIconSize(QSize(20, 20))
         self.hist_button.setCheckable(True)
-        self.hist_button.setFixedSize(40, 40)
+        self.hist_button.setFixedSize(30, 30)
         self.hist_button.setToolTip('Historia: kroki projektu, powrót do dowolnego etapu')
         self.hist_button.toggled.connect(self._hist_toggled)
         pl.addWidget(self.hist_button)
         self.kbd_button = QToolButton()
         self.kbd_button.setObjectName('padTool')
-        self.kbd_button.setIcon(ui.style_icon('keyboard', 26))
-        self.kbd_button.setIconSize(QSize(26, 26))
-        self.kbd_button.setFixedSize(40, 40)
+        self.kbd_button.setIcon(ui.style_icon('keyboard', 20))
+        self.kbd_button.setIconSize(QSize(20, 20))
+        self.kbd_button.setFixedSize(30, 30)
         self.kbd_button.setToolTip('Skróty klawiszowe: przypisz klawisze do funkcji ze wszystkich zakładek')
         self.kbd_button.clicked.connect(lambda _=False: self.open_shortcuts())
         pl.addWidget(self.kbd_button)
@@ -1529,7 +1570,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.mir_join.toggled.connect(lambda *_: self._timers['mirror'].start())
 
         # --- przetnij bryłę ---
-        self.sp_panel, lay = self._panel(312, 'Przetnij bryłę', 'x_split', 'Podział bryły na części', plain=True)
+        self.sp_panel, lay = self._panel(312, 'Przetnij bryłę', 'x_split', 'Podział bryły na części', plain=True, scroll=True)
         self.sp_step1 = ui.StepRow(1, 'x_object', 'Bryła do przecięcia', plain=True)
         lay.addWidget(self.sp_step1)
         self.sp_method = ui.Segmented([('Płaszczyzna', 'plane', 'sp_plane'), ('Ściana', 'face', 'sp_face'), ('Szkic', 'sketch', 'sp_sketch'), ('Bryła', 'body', 'sp_body')], 30)
@@ -1555,6 +1596,26 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.sp_offset = _spin(0, -1e5, 1e5, 3, 1)
         self.sp_offset.setToolTip('Przesunięcie płaszczyzny cięcia wzdłuż strzałki; można też przeciągnąć strzałkę w widoku.')
         self._field(box, 'Odsunięcie (mm)', self.sp_offset)
+        # nachylenie płaszczyzny cięcia: dwa kąty (wokół dwóch osi leżących w płaszczyźnie), strzałki zmieniają o 5 stopni
+        self.sp_tilt = []
+        for title, tip in (('Nachylenie A (°)', 'Obrót płaszczyzny cięcia wokół pierwszej osi leżącej w tej płaszczyźnie (przez środek bryły / punkt ściany).'),
+                           ('Nachylenie B (°)', 'Obrót płaszczyzny cięcia wokół drugiej osi leżącej w tej płaszczyźnie.')):
+            box.addWidget(_label(title))
+            row = QHBoxLayout()
+            row.setSpacing(4)
+            left, right = QPushButton('◀'), QPushButton('▶')
+            for b in (left, right):
+                b.setFixedWidth(34)
+                b.setAutoRepeat(True)
+            spin = _spin(0, -180, 180, 1, 5)
+            spin.setToolTip(tip + ' Strzałki: o 5°.')
+            left.clicked.connect(lambda _=False, w=spin: w.setValue(w.value() - 5))
+            right.clicked.connect(lambda _=False, w=spin: w.setValue(w.value() + 5))
+            row.addWidget(left)
+            row.addWidget(spin, 1)
+            row.addWidget(right)
+            box.addLayout(row)
+            self.sp_tilt.append(spin)
         lay.addWidget(self.sp_offset_box)
         self.sp_keep = ui.Segmented([('Obie części', 'both', 'sp_both'), ('Zielona', '1', 'sp_side1'), ('Pomarańczowa', '2', 'sp_side2')], 30)
         for b, tip in zip(self.sp_keep._buttons, ('Obie części zostają jako osobne bryły', 'Zostaje tylko zielona część (z podglądu)', 'Zostaje tylko pomarańczowa część (z podglądu)')):
@@ -1602,11 +1663,13 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         lay.addWidget(self.sp_status)
         reset = QPushButton('Zmień bryłę')
         reset.clicked.connect(lambda _=False: self.reset_split())
-        lay.addWidget(reset)
-        self._buttons(lay, 'Zastosuj', 'Zamknij', self.apply_split, lambda: self.set_mode(None))
+        self.sp_panel.footer.addWidget(reset)
+        self._buttons(self.sp_panel.footer, 'Zastosuj', 'Zamknij', self.apply_split, lambda: self.set_mode(None))
         self.sp_method.currentIndexChanged.connect(lambda *_: self._split_method_changed())
         self.sp_plane.currentIndexChanged.connect(lambda *_: self.update_split_status())
         self.sp_offset.valueChanged.connect(lambda *_: (self._place_split_handle(), self._timers['split'].start()))
+        for w in self.sp_tilt:
+            w.valueChanged.connect(lambda *_: (self._place_split_handle(), self._timers['split'].start()))
         self.sp_keep.currentIndexChanged.connect(lambda *_: self._timers['split'].start())
         self.sp_joint.toggled.connect(lambda *_: (self._split_joint_ui(), self._timers['split'].start()))
         for w in (self.sp_jkind, self.sp_jmale):
@@ -8273,7 +8336,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.sp_joint.setEnabled(usable)
         self.sp_joint_box.setVisible(usable and self.sp_joint.isChecked())
         if self.sp_panel.isVisible():
-            self.sp_panel.adjustSize()
+            self._fit_panel(self.sp_panel, 88 + TOOLS_TOP - 18)
 
     def _split_method_changed(self):
         self._split_joint_ui()
@@ -8286,8 +8349,12 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.sp_offset.blockSignals(True)
         self.sp_offset.setValue(0)
         self.sp_offset.blockSignals(False)
+        for w in self.sp_tilt:
+            w.blockSignals(True)
+            w.setValue(0)
+            w.blockSignals(False)
         if self.sp_panel.isVisible():
-            self.sp_panel.adjustSize()
+            self._fit_panel(self.sp_panel, 88 + TOOLS_TOP - 18)
         self.update_split_status()
 
     def _split_hover(self, x, y):
@@ -8374,6 +8441,11 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             recipe.update(normal=self.sp_ref['normal'], origin=self.sp_ref['origin'], offset=float(self.sp_offset.value()))
         else:
             recipe.update(tool=self.sp_ref['tool'])
+        if method in ('plane', 'face'):
+            a, b = float(self.sp_tilt[0].value()), float(self.sp_tilt[1].value())
+            if a or b:
+                recipe['normal'] = _tilted_normal(recipe['normal'], a, b)
+                recipe['tilt'] = [a, b]
         if self.sp_joint.isChecked() and method in ('plane', 'face') and recipe['keep'] == 'both':
             recipe['joint'] = dict(enabled=True, kind=self.sp_jkind.currentData(), male=int(self.sp_jmale.currentData()), count=int(self.sp_jcount.value()),
                                    size=float(self.sp_jsize.value()), depth=float(self.sp_jdepth.value()), printing=self.sp_jprint.isChecked(),

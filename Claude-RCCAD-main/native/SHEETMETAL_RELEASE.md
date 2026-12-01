@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.91 — Przetnij bryłę: przewijanie, nachylenie cięcia; blokada obracania nad okienkami; mniejszy, zwijany pasek
+
+- **Przetnij bryłę**: okno ma suwak (przyciski Zastosuj / Zamknij zawsze na dole), więc widać wszystkie opcje, także łączniki i luz do druku 3D (pole „Luz (mm)” pojawia się po zaznaczeniu „Połącz części łącznikami”).
+- **Nachylenie płaszczyzny cięcia**: dwa kąty (A, B) z polami i strzałkami ◀ ▶ (co 5°); strzałka w widoku i podgląd podążają za nachyleniem. Działa dla cięcia płaszczyzną i ścianą.
+- **Mysz nad okienkami**: wciśnięty lewy przycisk, kółko i dwuklik nad dowolnym okienkiem (opcje, Obiekty, paski) nie obracają ani nie przybliżają już modelu.
+- **Dolny pasek** (przesuń, obróć, siatka, perspektywa, historia, skróty): mniejsze ikony (30 px) i przycisk ‹ / › do zwijania paska.
+
 # RCCAD Desktop 0.5.90 — Poprawki: Dopasowanie szkicu, łączniki symetryczne, wyrazistość siatki, rysunek z gwintem
 
 - **Dopasowanie szkicu**: prawdziwa przyczyna błędu „szkice w różnych płaszczyznach” - szkice w tej samej płaszczyźnie były porównywane po nazwie / kierunku osi U (np. 'XY' kontra ramka po obrocie). Teraz płaszczyzna jest rozpoznawana geometrycznie (normalna + odsunięcie), więc Nożyczki, Połącz szkice i pozostałe narzędzia widzą oba szkice razem. Test: dwa prostokąty → Dopasowanie → obrót 45° → Połącz.
