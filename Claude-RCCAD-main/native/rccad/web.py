@@ -81,8 +81,7 @@ def build_web(shape, sketches, thickness, side='sym', extent='next', depth=10.0,
     length = diag * 2.0 + 10.0 if extent != 'depth' else float(depth)
     if length <= 1e-6:
         raise kernel.CadError('Głębokość sieci musi być większa od zera.')
-    pad = 1e-3
-    bbox = cq.Solid.makeBox(*(hi_b - lo_b + 2 * pad), pnt=_vec(lo_b - pad))
+    bbox = cq.Solid.makeBox(*(hi_b - lo_b), pnt=_vec(lo_b))          # dokładnie obwiednia bryły: żadnego naddatku, który zostawiałby cienki pasek na zewnętrznych ścianach
     # grupy krawędzi według płaszczyzny szkicu
     groups = {}
     for sk_shape, plane in sketches:

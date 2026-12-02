@@ -6434,7 +6434,6 @@ class StudioTests(unittest.TestCase):
 
     # 0.5.49: Fasolka od środka - środek, koniec osi (drugi koniec odbija się na żywo), szerokość; strzałka wariantów przy fasolce
     def test_center_slot_variant(self):
-        from PySide6.QtWidgets import QToolButton
         w=self.w;w.set_mode('plane');w.plane_picked('XY')
         row=w.shape_buttons['slot'].parentWidget()
         self.assertTrue(any(b.objectName()=='shapeExpand' for b in row.findChildren(QToolButton)))   # strzałka jak przy okręgu i prostokącie
@@ -6581,6 +6580,9 @@ class StudioTests(unittest.TestCase):
         n0=len(w.document.infos()[0]);v0=box.shape.Volume()
         w.apply_web();self.wait();self.wait()
         out=w.document.get(box.id);self.assertGreater(out.shape.Volume()-v0,9000)                 # 94x3x27 + 54x3x27 minus przecięcie
+        b0,b1=box.shape.BoundingBox(),out.shape.BoundingBox()          # sieć nie zostawia paska na zewnętrznych ścianach: obwiednia bez zmian
+        self.assertTrue(all(abs(getattr(b0,a)-getattr(b1,a))<1e-6 for a in ('xmin','xmax','ymin','ymax','zmin','zmax')),(b0.xmax,b1.xmax))
+        self.assertTrue(all(f.Area()>1.0 for f in out.shape.Faces()),sorted(f.Area() for f in out.shape.Faces())[:3])               # żadnych cienkich zadziorów
         self.assertEqual(len(w.document.infos()[0]),n0+1);self.assertEqual(w.document.infos()[0][-1]['op']['type'],'web')
         again=hist.run_recipe(w.document.states()[-2][0],w.document.infos()[0][-1]['op']);self.assertAlmostEqual(next(b for b in again if b.id==box.id).shape.Volume(),out.shape.Volume(),1)
         # osie współrzędnych kończą się na brzegu siatki
@@ -6608,7 +6610,7 @@ class StudioTests(unittest.TestCase):
         img=QImage(400,300,QImage.Format_RGB32);img.fill(QColor('white'))
         p=QPainter(img);p.setPen(QPen(QColor('black'),6));p.drawRect(60,60,160,120);p.drawEllipse(250,80,100,100);p.end()
         path=str(tmp/'rys.png');img.save(path)
-        self.assertIn('libimage',w.tools);self.assertIn('imgscale',w.tools);self.assertIn('imgscale',TABS['Pomiary']);self.assertIn('libimage',TABS['Biblioteka'])
+        self.assertIn('libimage',w.tools);self.assertNotIn('imgscale',w.tools);self.assertNotIn('imgscale',TABS['Pomiary']);self.assertIn('libimage',TABS['Biblioteka'])
         settings=dict(mode='orig',opacity=.6,width=100.0,plane='XY',threshold=None,dark=True,tolerance=1.2,min_length=12.0,keep=False)
         def settle():                                       # okno ustawień otwiera się po zakończeniu wczytywania (timer), potem może ruszyć kolejna operacja
             for _ in range(6):
@@ -6662,16 +6664,17 @@ class StudioTests(unittest.TestCase):
         # zapis i otwarcie projektu: piksele obrazu wracają z pliku
         proj=tmp/'p.rccad';w.document.save(proj);sha=w.document.get(b.id).meta['image']['sha'];imagebg.store.clear();imagebg._cache.clear()
         loaded=Document.load(proj);lb=loaded.get(b.id);self.assertEqual(lb.kind,'image');self.assertIn(sha,imagebg.store);self.assertEqual(imagebg.texture(sha,'gray',.5).shape,(400,300,4))
-        # Pomiary -> Skaluj obraz: linia 50 mm, dwa punkty na obrazie 100 mm od siebie -> skala 0,5
-        w.set_mode(None);b=w.document.get(b.id);line=Body('Wzorzec',k.polyline('XY',[(0,0),(50,0)]),'sketch','XY').prepared();w.document.commit([*w.document.bodies,line]);w.refresh()
-        w.selected=[b.id];w.tools['imgscale'].click();self.assertEqual(w.mode,'imgscale');self.assertEqual(w.isc_image,b.id)
-        frame=imagebg.frame_of_meta(w.document.get(b.id).meta['image']);w.isc_sketch=line.id;w.isc_ref=imagebg.sketch_reference(line.shape,frame)
-        self.assertEqual(w.isc_ref[0],'line');w.isc_points=[(-50.0,0.0),(50.0,0.0)];w._imgscale_preview();self.assertAlmostEqual(w.isc_fit[1],.5,6)
-        w0=w.document.get(b.id).meta['image']['width'];w.apply_imgscale();self.assertIsNone(w.mode)
-        after=w.document.get(b.id).meta['image'];self.assertAlmostEqual(after['width'],w0*.5,5)
-        self.assertTrue(np.allclose(after['center'],(25.0,0,0),atol=1e-5),after['center'])                 # punkt (-30,0) obrazu trafia na początek linii (0,0): środek (20,0) -> (25,0)
-        self.assertTrue(np.allclose(np.array(after['center'])+np.array(after['u'])*(-after['width']/2)*0+np.array(after['u'])*(-25.0),(0,0,0),atol=1e-5))
-        w.document.undo();self.assertAlmostEqual(w.document.get(b.id).meta['image']['width'],w0,5)          # cofnij przywraca skalę
+        # okno obrazu: strzałki [−]/[+] przy Uproszczeniu i „Pomijaj kontury krótsze niż” zmieniają wartość o krok
+        d=image_ui.ImageDialog(w,dict(name='rys',w=400,h=300,sha=w.document.get(b.id).meta['image']['sha']),dict(settings,mode='contour'))
+        for spin in (d.tolerance,d.min_length):
+            btns=spin.parentWidget().findChildren(QToolButton);self.assertEqual(len(btns),2);v0=spin.value()
+            btns[1].click();self.assertGreater(spin.value(),v0);btns[0].click();btns[0].click();self.assertLess(spin.value(),v0)
+        d.close()
+        # zwykłe Skalowanie obrazu: szerokość i środek zmieniają się razem (proporcje stałe), Cofnij przywraca
+        w.set_mode(None);b=w.document.get(b.id);w0=b.meta['image']['width'];c0=np.array(b.meta['image']['center'])
+        w.selected=[b.id];w.set_mode('scale');w.sc_value.setValue(50.0);w.apply_scale();self.wait();self.wait()
+        im=w.document.get(b.id).meta['image'];self.assertAlmostEqual(im['width'],w0*.5,5);self.assertAlmostEqual(im['height'],b.meta['image']['height']*.5,5);self.assertTrue(np.allclose(im['center'],c0,atol=1e-5))          # domyślny punkt skalowania = środek obrazu
+        w.document.undo();self.assertAlmostEqual(w.document.get(b.id).meta['image']['width'],w0,5)
         # obrazy ukryte okiem nie są rysowane
         w._set_hidden([b.id],True);w.refresh();self.assertNotIn(b.id,w.view._img_layers)
         w._set_hidden([b.id],False);w.selected=[b.id];w.refresh();lay=w.view._img_layers[b.id];self.assertIn(lay['outline'],w.view.items)       # zaznaczony obraz ma pomarańczową ramkę
@@ -7459,7 +7462,6 @@ class StudioTests(unittest.TestCase):
 
     def test_every_button_click_raises_no_exception(self):
         import sys
-        from PySide6.QtWidgets import QToolButton
         from rccad import shell_ui as ui
         errors=[];old=sys.excepthook;sys.excepthook=lambda *a:errors.append(a[1])
         try:

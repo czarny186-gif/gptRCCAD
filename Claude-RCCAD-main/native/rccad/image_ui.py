@@ -1,5 +1,5 @@
 """Obraz jako podkład do rysowania szkiców: Import → obraz, okno ustawień, pozycja „Obrazy” w oknie Obiekty (zębatka = ustawienia
-obrazu) i narzędzie Pomiary → Skaluj obraz.
+obrazu).
 
 Mixin okna Studio. Geometria i dane obrazu: rccad/imagebg.py. Obraz to obiekt typu 'image' (cienka ściana + opis w meta),
 rysowany jako jedna tekstura (CadView.set_images); zaznacza się go tylko w oknie Obiekty, więc nie przeszkadza w rysowaniu.
@@ -13,7 +13,7 @@ import numpy as np
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QImage, QMatrix4x4, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton,
-                               QRadioButton, QSlider, QVBoxLayout, QWidget)
+                               QRadioButton, QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from . import history as hist
 from . import imagebg
@@ -57,6 +57,30 @@ def _thumb(sha, mode, threshold, dark, size=380):
     arr = np.ascontiguousarray(small)
     image = QImage(arr.data, arr.shape[1], arr.shape[0], arr.shape[1] * 4, QImage.Format_RGBA8888)
     return QPixmap.fromImage(image.copy())
+
+
+def stepper(spin):
+    """Pole liczbowe ze strzałkami [−] [pole] [+]: wbudowane strzałki QDoubleSpinBox znikają pod stylem programu i nie reagują."""
+    spin.setButtonSymbols(QDoubleSpinBox.NoButtons)
+    box = QWidget()
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(2)
+    def button(text, direction):
+        b = QToolButton()
+        b.setText(text)
+        b.setAutoRepeat(True)
+        b.setAutoRepeatDelay(350)
+        b.setAutoRepeatInterval(60)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setFixedWidth(24)
+        b.setToolTip('Zmniejsz' if direction < 0 else 'Zwiększ')
+        b.clicked.connect(lambda _=False: spin.stepBy(direction))
+        return b
+    lay.addWidget(button('−', -1))
+    lay.addWidget(spin, 1)
+    lay.addWidget(button('+', 1))
+    return box
 
 
 class ImageDialog(QDialog):
@@ -113,8 +137,8 @@ class ImageDialog(QDialog):
         self.size_mm.setSingleStep(10.0)
         self.size_mm.setSuffix(' mm')
         self.size_mm.setValue(float(s['width']))
-        self.size_mm.setToolTip('Szerokość obrazu na polu roboczym; wysokość wynika z proporcji. Dokładną skalę ustawisz później: Pomiary → Skaluj obraz.')
-        sizes.addWidget(self.size_mm)
+        self.size_mm.setToolTip('Szerokość obrazu na polu roboczym; wysokość wynika z proporcji. Rozmiar zmienisz później narzędziem Skalowanie.')
+        sizes.addWidget(stepper(self.size_mm))
         self.height_label = QLabel('')
         self.height_label.setObjectName('small')
         sizes.addWidget(self.height_label, 1)
@@ -169,7 +193,7 @@ class ImageDialog(QDialog):
         self.tolerance.setSuffix(' px')
         self.tolerance.setValue(float(s['tolerance']))
         self.tolerance.setToolTip('Odchyłka uproszczenia konturu: większa - mniej odcinków i gładszy, ale mniej dokładny szkic.')
-        d.addWidget(self.tolerance)
+        d.addWidget(stepper(self.tolerance))
         d.addWidget(QLabel('Pomijaj kontury krótsze niż'))
         self.min_length = QDoubleSpinBox()
         self.min_length.setRange(2.0, 2000.0)
@@ -177,7 +201,7 @@ class ImageDialog(QDialog):
         self.min_length.setSuffix(' px')
         self.min_length.setValue(float(s['min_length']))
         self.min_length.setToolTip('Drobne plamki i kropki krótsze niż ta długość nie tworzą szkiców.')
-        d.addWidget(self.min_length)
+        d.addWidget(stepper(self.min_length))
         c.addLayout(d)
         self.keep = QCheckBox('Zostaw obraz jako podkład')
         self.keep.setChecked(bool(s['keep']))
@@ -327,7 +351,7 @@ class ImageTools:
         self.document.commit(bodies)
         self.selected = []
         self.refresh()
-        self.toast('Obraz leży na płaszczyźnie jako podkład. Zaznaczysz go w oknie Obiekty (zębatka - ustawienia); Pomiary → Skaluj obraz ustawia skalę.', 7000)
+        self.toast('Obraz leży na płaszczyźnie jako podkład. Zaznaczysz go w oknie Obiekty (zębatka - ustawienia) ; rozmiar zmienia Skalowanie.', 7000)
 
     def _image_contours(self, job, plane):
         """Tryb „Obrys konturów”: zamknięte kontury obrazu jako szkice na płaszczyźnie (w tle); obraz zostaje tylko na życzenie."""
@@ -374,168 +398,3 @@ class ImageTools:
         shown = {*self.selected, self._obj_hover} if self._obj_hover else set(self.selected)
         self.view.set_images([(b.id, (b.meta or {}).get('image'), b.visible) for b in images], shown)
         return [b for b in bodies if b.kind != 'image']
-
-    # ------------------------------------------------------------------ Pomiary → Skaluj obraz
-    def _build_imgscale_panel(self):
-        from .studio import _label
-        self.isc_panel, lay = self._panel(312, 'Skaluj obraz', 'x_imgscale', 'Dopasowanie rozmiaru i położenia obrazu do szkicu', plain=True, scroll=True)
-        help_ = _label('Dopasowuje obraz do szkicu: skala (i położenie) wynika z dwóch punktów wskazanych na obrazie i szkicu odniesienia.', 'help')
-        help_.setWordWrap(True)
-        lay.addWidget(help_)
-        self.isc_step1 = ui.StepRow(1, 'x_image', 'Obraz', plain=True)
-        lay.addWidget(self.isc_step1)
-        self.isc_step2 = ui.StepRow(2, 'x_object', 'Szkic odniesienia', plain=True)
-        lay.addWidget(self.isc_step2)
-        self.isc_step3 = ui.StepRow(3, 'x_imgscale', 'Punkty na obrazie', plain=True)
-        lay.addWidget(self.isc_step3)
-        self.isc_rotate = QCheckBox('Obróć obraz do kierunku linii')
-        self.isc_rotate.setChecked(True)
-        self.isc_rotate.setToolTip('Dla szkicu z jednej linii: obraz obraca się tak, by odcinek na obrazie leżał wzdłuż linii.')
-        lay.addWidget(self.isc_rotate)
-        info = _label('1. Zaznacz obraz w oknie Obiekty (obrazów nie zaznacza się na polu roboczym).\n'
-                      '2. Kliknij szkic odniesienia o znanym rozmiarze: linię (długość), okrąg (średnicę) albo dowolny kształt (obwiednię).\n'
-                      '3. Na obrazie kliknij dwa punkty: linia - początek i koniec odcinka; okrąg - końce średnicy; inny kształt - lewy dolny '
-                      'i prawy górny róg obwiedni. Obraz skaluje się i przesuwa tak, by punkty pokryły się ze szkicem (podgląd na żywo).', 'help')
-        info.setWordWrap(True)
-        lay.addWidget(info)
-        self.isc_status = _label('', 'status')
-        self.isc_status.setWordWrap(True)
-        lay.addWidget(self.isc_status)
-        self.isc_apply, _ = self._buttons(self.isc_panel.footer, 'Zastosuj', 'Zamknij', self.apply_imgscale, lambda: self.set_mode(None))
-        self.isc_image = self.isc_sketch = self.isc_ref = None
-        self.isc_points = []
-        self.isc_fit = None
-
-    def _imgscale_enter(self):
-        self.isc_panel.show()
-        self.view.setCursor(Qt.PointingHandCursor)
-        self.isc_image = self.isc_sketch = self.isc_ref = self.isc_fit = None
-        self.isc_points = []
-        for i in self.selected:
-            b = self.document.get(i)
-            if b is not None and b.kind == 'image' and self.isc_image is None:
-                self.isc_image = i
-        self.selected = [self.isc_image] if self.isc_image else []
-        self._imgscale_sync()
-        self.hint('Skaluj obraz: zaznacz obraz w oknie Obiekty, kliknij szkic odniesienia, potem dwa punkty na obrazie. Enter zatwierdza, Esc zamyka.')
-
-    def _imgscale_leave(self):
-        self.view.clear_body_matrices()
-        self.view.set_marker(None)
-        self.isc_fit = None
-
-    def imgscale_pick_image(self, oid):
-        """Klik w obraz na liście Obiekty podczas narzędzia: wybiera obraz do skalowania."""
-        body = self.document.get(oid)
-        if body is None or body.kind != 'image':
-            self.toast('Zaznacz obraz (pozycja z listy „Obrazy”).')
-            return
-        self.isc_image, self.isc_points, self.isc_fit = oid, [], None
-        self.view.clear_body_matrices()
-        self.selected = [oid]
-        self._imgscale_sync()
-        self.refresh()
-
-    def _imgscale_frame(self):
-        body = self.document.get(self.isc_image) if self.isc_image else None
-        if body is None or not imagebg.valid_info((body.meta or {}).get('image')):
-            return None, None
-        return body, imagebg.frame_of_meta(body.meta['image'])
-
-    def _imgscale_sync(self):
-        body, _ = self._imgscale_frame()
-        sketch = self.document.get(self.isc_sketch) if self.isc_sketch else None
-        self.isc_step1.set_state('done' if body else 'active', body.name if body else 'Zaznacz obraz w oknie Obiekty')
-        self.isc_step2.set_state('done' if sketch else ('active' if body else 'pending'),
-                                 f'{sketch.name} ({self._imgscale_kind()})' if sketch else 'Kliknij szkic: linię, okrąg lub dowolny kształt')
-        n = len(self.isc_points)
-        self.isc_step3.set_state('done' if n >= 2 else ('active' if sketch else 'pending'), self._imgscale_points_text())
-        line = bool(self.isc_ref) and self.isc_ref[0] == 'line'
-        self.isc_rotate.setVisible(line)
-        self.isc_status.setText('')
-        if self.isc_fit is not None:
-            self.isc_status.setText(f'Skala obrazu zmieni się {self.isc_fit[1]:.4g}×. Zastosuj / Enter zapisuje.')
-
-    def _imgscale_kind(self):
-        return {'line': 'linia', 'circle': 'okrąg', 'box': 'obwiednia'}.get(self.isc_ref[0], '') if self.isc_ref else ''
-
-    def _imgscale_points_text(self):
-        n = len(self.isc_points)
-        if not self.isc_ref:
-            return 'Najpierw wybierz szkic'
-        kind = self.isc_ref[0]
-        first, second = {'line': ('Kliknij początek odcinka na obrazie', 'Kliknij koniec odcinka na obrazie'),
-                         'circle': ('Kliknij punkt okręgu na obrazie', 'Kliknij przeciwległy punkt średnicy'),
-                         'box': ('Kliknij lewy dolny róg obiektu na obrazie', 'Kliknij prawy górny róg obiektu na obrazie')}[kind]
-        return (first, second, 'Punkty wskazane')[min(n, 2)]
-
-    def pick_imgscale(self, x, y):
-        body, frame = self._imgscale_frame()
-        if body is None:
-            self.toast('Najpierw zaznacz obraz w oknie Obiekty.')
-            return
-        if self.isc_sketch is None or self.document.get(self.isc_sketch) is None:
-            hit = self.view.nearest_edge(x, y, kinds=('sketch',))
-            sketch = self.document.get(hit[0]) if hit else None
-            if sketch is None or sketch.kind != 'sketch':
-                self.toast('Kliknij szkic odniesienia (linię, okrąg lub dowolny kształt).')
-                return
-            try:
-                self.isc_ref = imagebg.sketch_reference(sketch.shape, frame)
-            except kernel.CadError as exc:
-                self.toast(str(exc), 6000)
-                return
-            self.isc_sketch, self.isc_points, self.isc_fit = sketch.id, [], None
-            self._imgscale_sync()
-            return
-        uv = self.view.plane_point(frame, x, y)
-        if uv is None:
-            return
-        if len(self.isc_points) >= 2:
-            self.isc_points, self.isc_fit = [], None
-            self.view.clear_body_matrices()
-        self.isc_points.append((float(uv[0]), float(uv[1])))
-        self.view.set_marker(tuple(np.array(frame.origin, float) + np.array(frame.xdir, float) * uv[0] + np.array(frame.ydir, float) * uv[1]),
-                             label=str(len(self.isc_points)))
-        if len(self.isc_points) == 2:
-            self._imgscale_preview()
-        self._imgscale_sync()
-
-    def imgscale_hover(self, x, y):
-        if self.isc_image is not None and self.isc_sketch is None:
-            self._hover_sketch(x, y)
-
-    def _imgscale_preview(self):
-        body, _ = self._imgscale_frame()
-        if body is None or self.isc_ref is None or len(self.isc_points) < 2:
-            return
-        ref = self.isc_ref
-        if ref[0] == 'line' and not self.isc_rotate.isChecked():
-            ref = ('box', ref[1], ref[2])
-        try:
-            new, factor = imagebg.fit_to_points(body, ref, *self.isc_points)
-        except kernel.CadError as exc:
-            self.isc_status.setText(str(exc))
-            self.isc_fit = None
-            return
-        self.isc_fit = (new, factor)
-        m = imagebg.world_matrix(new.meta['image']) @ np.linalg.inv(imagebg.world_matrix(body.meta['image']))
-        self.view.set_body_matrices({body.id: QMatrix4x4(*[float(c) for c in m.flatten()])})
-
-    def apply_imgscale(self):
-        if self.busy or self.mode != 'imgscale':
-            return
-        if self.isc_fit is None and len(self.isc_points) >= 2:
-            self._imgscale_preview()
-        if self.isc_fit is None:
-            self.toast('Wybierz obraz, szkic odniesienia i wskaż dwa punkty na obrazie.')
-            return
-        new, factor = self.isc_fit
-        self.view.clear_body_matrices()
-        self.view.set_marker(None)
-        self.document.pending_label = f'Skalowanie obrazu {factor:.4g}×'
-        self.document.pending_icon = 'imgscale'
-        self.document.commit(tuple(new if b.id == new.id else b for b in self.document.bodies))
-        self.selected = []
-        self.set_mode(None)
-        self.toast(f'Obraz przeskalowany {factor:.4g}× i dopasowany do szkicu.', 5000)

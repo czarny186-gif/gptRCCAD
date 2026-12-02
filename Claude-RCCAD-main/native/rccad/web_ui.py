@@ -127,8 +127,7 @@ class WebTools:
         self._web_sync()
 
     def web_hover(self, x, y):
-        hit = self.view.nearest_edge(x, y, kinds=('sketch',))
-        if hit is not None:
+        if self._hover_sketch(x, y) is not None:          # linia szkicu pod kursorem: podświetla się szkic, który kliknięcie wybierze
             return
         self._hover_shell_solid(x, y)
 

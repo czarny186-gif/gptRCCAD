@@ -3796,6 +3796,13 @@ def scaled_body(body, factors, center):
     from . import plywood as pw
     f = [float(v) for v in factors]
     uniform = max(f) - min(f) < 1e-12
+    if body.kind == 'image':          # obraz-podkład: skala jednakowa zmienia szerokość i środek (proporcje obrazu są stałe)
+        if not uniform:
+            raise kernel.CadError(f'{body.name}: obraz skaluje się jednakowo we wszystkich osiach.')
+        from . import imagebg
+        c = np.asarray(body.meta['image']['center'], float)
+        c2 = np.asarray(center, float) + (c - np.asarray(center, float)) * f[0]
+        return imagebg.with_settings(body, width=float(body.meta['image']['width']) * f[0], plane=None, center=c2)
     m = kernel.scale_matrix(f, center)
     shape = kernel.scaled(body.shape, f, center)
     meta = dict(body.meta) if body.meta else None

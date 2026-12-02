@@ -1,13 +1,19 @@
+# RCCAD Desktop 0.5.96 — poprawki Sieci i obrazów
+
+- **Sieć**: po operacji na zewnętrznych ścianach bryły nie ma już odznaczonych ścianek - sieć była przycinana do obwiedni z naddatkiem 0,001 mm, który zostawiał cienki pasek (i drobne ścianki) na zewnątrz; teraz obwiednia jest dokładna (plik siatka.rccadx: 26 ścianek zamiast 46, obwiednia bryły bez zmian).
+- **Sieć**: linia szkicu pod kursorem podświetla się (cały szkic, który kliknięcie wybierze), więc widać, na co się najeżdża.
+- **Skaluj obraz usunięte** z programu (zakładka Pomiary). Rozmiar obrazu zmienia zwykłe **Skalowanie** (skala jednakowa; obraz zmienia szerokość i wysokość), a położenie - Przesuń / Obróć.
+- **Okno obrazu** (import i zębatka w Obiektach): pola Szerokość, Uproszczenie i „Pomijaj kontury krótsze niż” mają działające przyciski [−] / [+] (wbudowane strzałki nie reagowały).
+
 # RCCAD Desktop 0.5.95 — naprawa uruchamiania (IVtkOCC_Shape) i diagnostyka
 
 - **Naprawa startu**: błąd „cannot import name IVtkOCC_Shape from OCP.IVtkOCC” (gdy vtk nie ładuje się w spakowanym programie moduły OCP.IVtk* były puste) — symbole są teraz uzupełniane ze skompilowanego OCP przed importem cadquery; przyczyna niedostępności vtk trafia do activity.log.
 - Zawieszenie podczas startu (ekran „Uruchamianie…”, okno się nie tworzy) zostawia teraz stosy wszystkich wątków w crash.log (po 25 s, a po starcie okna po 8 s), a activity.log zapisuje fazy: ładowanie modułów, budowa okna, okno gotowe. Funkcje bez zmian względem 0.5.94.
 
-# RCCAD Desktop 0.5.94 — Obraz jako podkład do szkicu, Skaluj obraz, SIEĆ i poprawki (jedno wydanie z 0.5.93)
+# RCCAD Desktop 0.5.94 — Obraz jako podkład do szkicu, SIEĆ i poprawki (jedno wydanie z 0.5.93)
 
 - **Importuj obraz** (Biblioteka → Importuj obraz albo Importuj z plikiem PNG / JPG / BMP / GIF / WEBP / TIFF): okno ustawień (tryb: **Oryginał**, **Odcienie szarości**, **Obrys konturów**; szerokość, przezroczystość, płaszczyzna), potem wskazujesz płaszczyznę na polu roboczym (XY, XZ, YZ albo płaska ściana bryły) i obraz się na niej układa. **Obrys konturów** tworzy z rysunku szkic (zamknięte kontury z podglądem progu, uproszczeniem i filtrem drobnych plamek).
 - **Okno Obiekty**: nowa grupa **Obrazy**; obraz zaznacza się tylko tam (nie przeszkadza przy rysowaniu); **zębatka** obok oka otwiera okno startowe obrazu (zmiana trybu, płaszczyzny, rozmiaru, przezroczystości); Przesuń i Obróć działają na zaznaczonym obrazie.
-- **Pomiary → Skaluj obraz**: zaznacz obraz, kliknij szkic odniesienia (linia, okrąg albo dowolny kształt) i dwa punkty na obrazie - obraz skaluje się i przesuwa do szkicu (linia: także obrót), podgląd na żywo, Cofnij.
 - **Wydajność**: obraz to jedna tekstura rysowana pod siatką i szkicami (bez wybierania, przyciągania, przekrojów); dane trafiają na kartę graficzną raz, pamięć procesora jest zwalniana, przesuwanie to sama macierz. Piksele zapisują się w projekcie jako images/<skrót>.png.
 - Z 0.5.93 (nie wydane osobno): **SIEĆ** (Edycja), pierścienie nachylenia cięcia na bryle (Przetnij bryłę), Shift przy prostokącie daje kwadrat, osie współrzędnych kończą się na brzegu siatki, czytelny komunikat w symulacji kół zębatych.
 
