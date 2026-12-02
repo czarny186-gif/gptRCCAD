@@ -53,7 +53,7 @@ run('05', s5)
 def s6():
     from unittest.mock import patch
     sid = w.document.bodies[-1].id
-    w.tools['mod'].click()
+    w.tools['fillet'].click()
     with patch.object(w.view, 'nearest_edge', return_value=(sid, 0)):
         w.view_clicked(5, 5, False, False)
     w.mod_size.setValue(4); settle(800); shot('06_mod')

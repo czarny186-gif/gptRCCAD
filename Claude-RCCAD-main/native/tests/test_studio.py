@@ -7349,7 +7349,7 @@ class StudioTests(unittest.TestCase):
         errors=[];old=sys.excepthook;sys.excepthook=lambda *a:errors.append(a[1])
         try:
             with patch.object(ui.PopupMenu,'popup_at',lambda *a:None),patch.object(ui.RichMenu,'popup_at',lambda *a:None):
-                for key in ('file','sketch','extrude','bool','mod','mirror','mod','bool'):self.w.tools[key].click();self.app.processEvents()
+                for key in ('file','sketch','extrude','bool','fillet','mirror','fillet','bool'):self.w.tools[key].click();self.app.processEvents()
                 self.w.tools['sketch'].click();self.w.plane_picked('XY')
                 for b in list(self.w.shape_buttons.values()):b.click();self.app.processEvents()
                 for b in self.w.shape_bar.findChildren(QToolButton):
