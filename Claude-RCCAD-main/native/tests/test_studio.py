@@ -6675,11 +6675,44 @@ class StudioTests(unittest.TestCase):
         w.selected=[b.id];w.set_mode('scale');w.sc_value.setValue(50.0);w.apply_scale();self.wait();self.wait()
         im=w.document.get(b.id).meta['image'];self.assertAlmostEqual(im['width'],w0*.5,5);self.assertAlmostEqual(im['height'],b.meta['image']['height']*.5,5);self.assertTrue(np.allclose(im['center'],c0,atol=1e-5))          # domyślny punkt skalowania = środek obrazu
         w.document.undo();self.assertAlmostEqual(w.document.get(b.id).meta['image']['width'],w0,5)
+        # kopiowanie obrazu w programie: kopia jest obrazem (z metadanymi), przesunięta o (10,10,0), a po wklejeniu włącza się Przesuń
+        w.set_mode(None);w.selected=[b.id];w.copy_selected();nb=len(w.document.bodies);w.paste_clipboard();self.wait();self.wait()
+        cp=w.document.bodies[-1];self.assertEqual((len(w.document.bodies),cp.kind),(nb+1,'image'));self.assertTrue(imagebg.valid_info(cp.meta['image']))
+        self.assertTrue(np.allclose(np.array(cp.meta['image']['center'])-np.array(w.document.get(b.id).meta['image']['center']),(10,10,0),atol=1e-6));self.assertEqual(w.mode,'move')
+        w.set_mode(None);w.document.undo();w.refresh()
         # obrazy ukryte okiem nie są rysowane
         w._set_hidden([b.id],True);w.refresh();self.assertNotIn(b.id,w.view._img_layers)
         w._set_hidden([b.id],False);w.selected=[b.id];w.refresh();lay=w.view._img_layers[b.id];self.assertIn(lay['outline'],w.view.items)       # zaznaczony obraz ma pomarańczową ramkę
         w.selected=[];w.refresh();self.assertNotIn(lay['outline'],w.view.items)
         w.selected=[b.id];w.delete_selected();settle();self.assertFalse([x for x in w.document.bodies if x.kind=='image' and x.id==b.id]);self.assertNotIn(b.id,w.view._img_layers)
+
+    def test_paste_windows_image_opens_import_and_program_copy_wins_then_moves(self):
+        from PySide6.QtGui import QImage,QColor
+        from PySide6.QtWidgets import QApplication
+        from unittest import mock
+        from rccad import image_ui
+        w=self.w;box=Body('Kostka',k.box(10,10,10)).prepared();w.document.commit([box]);w.refresh();w.selected=[]
+        img=QImage(80,60,QImage.Format_RGB32);img.fill(QColor('red'))
+        w.clipboard=[];w._clip_source=None
+        QApplication.clipboard().setImage(img);QApplication.processEvents()          # obraz skopiowany w Windows
+        self.assertEqual(w._clip_source,'system');self.assertTrue(w.can_paste())
+        opened=[]
+        with mock.patch.object(image_ui.ImageTools,'_image_dialog_new',new=lambda self,info:opened.append(info)):
+            w.paste_clipboard();self.wait();self.wait();QApplication.processEvents()
+        self.assertEqual(len(opened),1);self.assertEqual((opened[0]['w'],opened[0]['h']),(80,60))      # okno importu obrazu z obrazem ze schowka
+        # skopiowanie obiektu w programie ma pierwszeństwo przed obrazem w schowku Windows, a wklejony obiekt od razu dostaje Przesuń
+        w.selected=[box.id];w.copy_selected();self.assertEqual(w._clip_source,'program')
+        n=len(w.document.bodies)
+        with mock.patch.object(image_ui.ImageTools,'_image_dialog_new',new=lambda self,info:opened.append(info)):
+            w.paste_clipboard();self.wait();self.wait();QApplication.processEvents()
+        self.assertEqual(len(opened),1);self.assertEqual(len(w.document.bodies),n+1)
+        self.assertEqual(w.mode,'move');self.assertIsNotNone(w.t_target);self.assertEqual(w.selected,[w.document.bodies[-1].id])
+        w.set_mode(None)
+        # nowy obraz skopiowany w Windows znów wyprzedza kopię z programu
+        QApplication.clipboard().setImage(img);QApplication.processEvents();self.assertEqual(w._clip_source,'system')
+        with mock.patch.object(image_ui.ImageTools,'_image_dialog_new',new=lambda self,info:opened.append(info)):
+            w.paste_clipboard();self.wait();self.wait();QApplication.processEvents()
+        self.assertEqual(len(opened),2)
 
     # 0.5.48: przycisk „Anuluj liczenie” pod kostką - widoczny tylko z paskiem, przerywa liczenie, projekt bez zmian
     def test_busy_cancel_button_aborts_and_restores(self):

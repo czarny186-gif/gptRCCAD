@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.97 — Wklej obraz z Windows, Przesuń po wklejeniu
+
+- **Wklej obraz**: obraz skopiowany w Windows (zrzut ekranu, obraz z przeglądarki albo plik obrazu skopiowany w Eksploratorze) wklejasz na polu roboczym prawym przyciskiem → **Wklej** albo **Ctrl+V**. Otwiera się okno ustawień jak przy imporcie obrazu, potem wskazujesz płaszczyznę.
+- **Pierwszeństwo ostatniego skopiowanego**: jeśli po skopiowaniu obrazu skopiujesz obiekt w programie, Wklej wstawia obiekt; obraz wraca do gry dopiero po ponownym skopiowaniu go w Windows.
+- **Wklejony obiekt od razu z Przesuń**: po Wklej (obiekty z programu, także obrazy) włącza się narzędzie Przesuń z zaznaczoną kopią, żeby od razu ją ułożyć.
+
 # RCCAD Desktop 0.5.96 — poprawki Sieci i obrazów
 
 - **Sieć**: po operacji na zewnętrznych ścianach bryły nie ma już odznaczonych ścianek - sieć była przycinana do obwiedni z naddatkiem 0,001 mm, który zostawiał cienki pasek (i drobne ścianki) na zewnątrz; teraz obwiednia jest dokładna (plik siatka.rccadx: 26 ścianek zamiast 46, obwiednia bryły bez zmian).

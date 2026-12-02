@@ -70,6 +70,15 @@ def load_file(path):
     image = reader.read()
     if image.isNull():
         raise CadError('Nie można odczytać obrazu: ' + (reader.errorString() or 'nieobsługiwany format') + '.')
+    return load_qimage(image, path.stem[:60] or 'Obraz')
+
+
+def load_qimage(image, name='Obraz'):
+    """To samo co load_file dla obrazu już w pamięci (np. ze schowka Windows): pomniejszenie do MAX_SIDE, zapis jako PNG w magazynie."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from PySide6.QtGui import QImage
+    if image is None or image.isNull():
+        raise CadError('Schowek nie zawiera obrazu.')
     if max(image.width(), image.height()) > MAX_SIDE:
         image = image.scaled(MAX_SIDE, MAX_SIDE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     image = image.convertToFormat(QImage.Format_RGBA8888)
@@ -77,7 +86,7 @@ def load_file(path):
     buffer = QBuffer(data)
     buffer.open(QIODevice.WriteOnly)
     image.save(buffer, 'PNG')
-    return dict(sha=put(bytes(data)), w=image.width(), h=image.height(), name=path.stem[:60] or 'Obraz')
+    return dict(sha=put(bytes(data)), w=image.width(), h=image.height(), name=name)
 
 
 def _decode(sha):

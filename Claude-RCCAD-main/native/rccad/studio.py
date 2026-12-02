@@ -326,6 +326,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         self.t_mass = np.zeros(3)
         self.t_radius = 10.0
         self.clipboard: list[tuple] = []
+        self._clip_source = None
         self._result_preview = False
         self._hover_key = None
         self._work = None
@@ -372,6 +373,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
                         ('Ctrl+O', self.open_project), ('Ctrl+N', self.new_project), ('Delete', self.delete_selected),
                         ('Ctrl+C', self.copy_selected), ('Ctrl+X', self.cut_selected), ('Ctrl+V', self.paste_clipboard)):
             QShortcut(QKeySequence(seq), self, activated=fn)
+        QApplication.clipboard().dataChanged.connect(self._system_clip_changed)          # obraz skopiowany w Windows: Wklej otwiera okno importu obrazu
         self.refresh(True)
         self.view.show_planes(True)
         self._layout_overlays()
@@ -11864,9 +11866,17 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         return True
 
     def copy_selected(self):
-        self.clipboard = [(b.name, b.shape, b.kind, b.plane) for b in self.document.bodies if b.id in self.selected]
+        self.clipboard = [(b.name, b.shape, b.kind, b.plane, b.meta if b.kind == 'image' else None) for b in self.document.bodies if b.id in self.selected]
         if self.clipboard:
+            self._clip_source = 'program'          # skopiowane w programie wyprzedza obraz skopiowany wcześniej w Windows
             self.toast('Skopiowano zaznaczone obiekty.', 2500)
+
+    def _system_clip_changed(self):
+        """Ktoś skopiował coś poza programem (np. obraz w Windows): to ma teraz pierwszeństwo przy Wklej."""
+        self._clip_source = 'system'
+
+    def can_paste(self):
+        return bool(self.clipboard) or self.system_has_image()
 
     def cut_selected(self):
         if self.selected and self.mode is None and not self.busy:
@@ -11874,18 +11884,43 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             self.delete_selected()
 
     def paste_clipboard(self):
-        if self.busy or not self.clipboard or self.mode is not None:
+        """Wklej (Ctrl+V / prawy przycisk): obraz skopiowany w Windows otwiera okno importu obrazu; skopiowane w programie obiekty
+        wstawiają się i od razu włącza się Przesuń. Pierwszeństwo ma to, co skopiowano jako ostatnie."""
+        if self.busy or self.mode is not None:
+            return
+        if getattr(self, '_clip_source', None) == 'system' or not self.clipboard:
+            if self.paste_system_image():
+                return
+        if not self.clipboard:
             return
         items = list(self.clipboard)
 
         def build():
-            return [Body(n + ' — kopia', kernel.transform(sh, (10, 10, 0)), k, p).prepared() for n, sh, k, p in items]
+            out = []
+            for n, sh, kind, plane, meta in items:
+                if kind == 'image' and meta:
+                    from . import imagebg
+                    old = Body(n, sh, 'image', plane, meta=meta)
+                    c = np.array(meta['image']['center'], float) + np.array((10.0, 10.0, 0.0))
+                    out.append(replace(imagebg.with_settings(old, center=c), name=n + ' — kopia'))
+                else:
+                    out.append(Body(n + ' — kopia', kernel.transform(sh, (10, 10, 0)), kind, plane).prepared())
+            return out
 
         def apply(new):
             self.document.commit((*self.document.bodies, *new))
+            self._pasted = list(new)
             self._tool_select([b.id for b in new])
 
-        self.run_operation('Wklejanie', build, apply)
+        self.run_operation('Wklejanie', build, apply, after=self._after_paste)          # od razu Przesuń: ułożenie wklejonego
+
+    def _after_paste(self):
+        """Po wklejeniu obiektów: od razu Przesuń z wklejonymi zaznaczonymi (wstawiasz i układasz jednym ruchem)."""
+        ids = [b.id for b in self._pasted] if getattr(self, '_pasted', None) else []
+        ids = [i for i in ids if self.document.get(i) is not None]
+        if ids:
+            self.selected = ids
+            self.set_mode('move')
 
     def end_current_shape(self):
         """Prawy przycisk / Esc w trakcie rysowania: linia zostaje (jeśli ma ≥ 2 punkty) i rysowanie linii się kończy; inne kształty są porzucane."""
@@ -11940,7 +11975,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             self.refresh()
         has = bool(self.selected)
         items = [('Kopiuj', 'Ctrl+C', self.copy_selected, has), ('Wytnij', 'Ctrl+X', self.cut_selected, has),
-                 ('Wklej', 'Ctrl+V', self.paste_clipboard, bool(self.clipboard)), ('Usuń', 'Del', self.delete_selected, has)]
+                 ('Wklej', 'Ctrl+V', self.paste_clipboard, self.can_paste()), ('Usuń', 'Del', self.delete_selected, has)]
         menu = ui.PopupMenu(self, items, min_width=170)
         self._popup = menu
         menu.popup_at(QCursor.pos())

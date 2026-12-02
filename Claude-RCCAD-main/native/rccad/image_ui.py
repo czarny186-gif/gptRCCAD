@@ -281,6 +281,33 @@ class ImageTools:
             return
         self.run_operation('Wczytywanie obrazu', lambda: imagebg.load_file(path), lambda info: QTimer.singleShot(0, lambda: self._image_dialog_new(info)))      # okno po zakończeniu operacji (nie w jej wnętrzu)
 
+    def paste_system_image(self):
+        """Ctrl+V / Wklej z obrazem skopiowanym poza programem (Windows): to samo okno ustawień co przy imporcie, potem wskazanie płaszczyzny.
+        Zwraca True, gdy w schowku był obraz (albo plik obrazu) i import ruszył."""
+        from PySide6.QtWidgets import QApplication
+        mime = QApplication.clipboard().mimeData()
+        if mime is None or self.busy:
+            return False
+        if mime.hasUrls():
+            for url in mime.urls():
+                if url.isLocalFile() and imagebg.is_image_path(url.toLocalFile()):          # plik obrazu skopiowany w Eksploratorze
+                    self.import_image(url.toLocalFile())
+                    return True
+        if mime.hasImage():
+            image = QImage(QApplication.clipboard().image())
+            if not image.isNull():
+                self.run_operation('Wczytywanie obrazu', lambda: imagebg.load_qimage(image, 'Wklejony obraz'),
+                                   lambda info: QTimer.singleShot(0, lambda: self._image_dialog_new(info)))
+                return True
+        return False
+
+    def system_has_image(self):
+        from PySide6.QtWidgets import QApplication
+        mime = QApplication.clipboard().mimeData()
+        if mime is None:
+            return False
+        return bool(mime.hasImage() or (mime.hasUrls() and any(u.isLocalFile() and imagebg.is_image_path(u.toLocalFile()) for u in mime.urls())))
+
     def _image_dialog_new(self, info):
         dialog = ImageDialog(self, info)
         if dialog.exec() != QDialog.Accepted:
