@@ -76,6 +76,8 @@ def is_valid(shape):
         return BRepCheck_Analyzer(shape.wrapped, True, True).IsValid()
     except TypeError:
         return shape.isValid()
+    except Exception:
+        return False             # OCC potrafi rzucić „Unknown exception” na uszkodzonej bryle: to samo co niepoprawna geometria
 
 
 def _valid_with_heavy_faces(shape, heavy):
