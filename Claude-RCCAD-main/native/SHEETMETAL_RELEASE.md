@@ -1,5 +1,6 @@
-# RCCAD Desktop 0.5.95 — diagnostyka uruchamiania
+# RCCAD Desktop 0.5.95 — naprawa uruchamiania (IVtkOCC_Shape) i diagnostyka
 
+- **Naprawa startu**: błąd „cannot import name IVtkOCC_Shape from OCP.IVtkOCC” (gdy vtk nie ładuje się w spakowanym programie moduły OCP.IVtk* były puste) — symbole są teraz uzupełniane ze skompilowanego OCP przed importem cadquery; przyczyna niedostępności vtk trafia do activity.log.
 - Zawieszenie podczas startu (ekran „Uruchamianie…”, okno się nie tworzy) zostawia teraz stosy wszystkich wątków w crash.log (po 25 s, a po starcie okna po 8 s), a activity.log zapisuje fazy: ładowanie modułów, budowa okna, okno gotowe. Funkcje bez zmian względem 0.5.94.
 
 # RCCAD Desktop 0.5.94 — Obraz jako podkład do szkicu, Skaluj obraz, SIEĆ i poprawki (jedno wydanie z 0.5.93)
