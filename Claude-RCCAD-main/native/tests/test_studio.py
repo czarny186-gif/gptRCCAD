@@ -406,11 +406,11 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(w.tools['toolbox'].x(),78)                       # zaraz po dyskietce
         d=w.open_toolbox();self.assertTrue(d.isVisible())
         self.assertNotIn('toolbox',d.rows);self.assertNotIn('file',d.rows);self.assertIn('flange',d.rows);self.assertIn('drawing',d.rows)
-        for key in ('extrude','flange','mod'):d.rows[key].check.click();QApplication.processEvents()
-        self.assertEqual(d.chosen,['extrude','flange','mod'])
-        d.rows['mod'].up.click();QApplication.processEvents();self.assertEqual(d.chosen,['extrude','mod','flange'])
-        d.rows['extrude'].down.click();QApplication.processEvents();self.assertEqual(d.chosen,['mod','extrude','flange'])
-        self.assertFalse(d.rows['mod'].up.isEnabled());self.assertFalse(d.rows['flange'].down.isEnabled())
+        for key in ('extrude','flange','fillet'):d.rows[key].check.click();QApplication.processEvents()
+        self.assertEqual(d.chosen,['extrude','flange','fillet'])
+        d.rows['fillet'].up.click();QApplication.processEvents();self.assertEqual(d.chosen,['extrude','fillet','flange'])
+        d.rows['extrude'].down.click();QApplication.processEvents();self.assertEqual(d.chosen,['fillet','extrude','flange'])
+        self.assertFalse(d.rows['fillet'].up.isEnabled());self.assertFalse(d.rows['flange'].down.isEnabled())
         d.close_button.click();self.assertEqual(w.favorites,[])          # Zamknij nie zapisuje
         d=w.open_toolbox()
         for key in ('flange','extrude'):d.rows[key].check.click();QApplication.processEvents()
@@ -1242,7 +1242,7 @@ class StudioTests(unittest.TestCase):
         infos,cur=w.document.infos();self.assertEqual(infos[-1]['op']['type'],'rename');self.assertIn('Korpus',infos[-1]['label'])
         again=hist.run_recipe(w.document.states()[cur-1][0],infos[-1]['op']);self.assertEqual([x.name for x in again if x.id==a.id],['Korpus'])
         w.undo();self.assertEqual(w.document.get(a.id).name,'Pudło A');w.redo();self.assertEqual(w.document.get(a.id).name,'Korpus')
-        w.objects_group_delete('solid');self.assertEqual([x.kind for x in w.document.bodies],['sketch'])
+        w.objects_group_delete('solid');self.wait();self.wait();self.assertEqual([x.kind for x in w.document.bodies],['sketch'])
         infos,_=w.document.infos();self.assertEqual(infos[-1]['op']['type'],'delete');self.assertEqual(len(infos[-1]['op']['ids']),2)
         w.undo();self.assertEqual(len([x for x in w.document.bodies if x.kind=='solid']),2)
         row=w.objects.rows[a.id];row.start_edit();row.edit.setText('Nowa');row.edit.returnPressed.emit();self.wait()
@@ -6528,6 +6528,40 @@ class StudioTests(unittest.TestCase):
         out=hist.run_reblend([ch],dict(type='reblend',id=ch.id,point=list(q),size=2.5,kind='fillet'))[0]
         self.assertEqual([round(i['size'],6) for i in (k.blend_face_info(out.shape,g) for g in out.shape.Faces()) if i],[2.5])
         with self.assertRaises(k.CadError):k.reblend(k.box(5,5,5),(2.5,2.5,5),None)          # zwykła ściana to nie zaokrąglenie
+
+    # 0.5.92: osobne narzędzia Zaokrąglenie / Faza, wartość wpisana przed wyborem krawędzi zostaje, kilka zaokrągleń naraz bez Shift,
+    # usunięcie obiektu usuwa z historii jego kroki
+    def test_fillet_chamfer_tools_kept_size_multiselect_and_purge_on_delete(self):
+        w=self.w
+        self.assertNotIn('mod',[k_ for t in __import__('rccad.studio',fromlist=['TABS']).TABS.values() for k_ in t])
+        a=Body('A',k.blend(k.box(20,20,20),{0},3,'chamfer')).prepared();b=Body('B',k.blend(k.box(20,20,20).translate((60,0,0)),{0},4,'fillet')).prepared()
+        w.document.commit([a,b]);w.refresh()
+        w.tools['chamfer'].click();self.assertEqual(w.mode,'mod');self.assertEqual(w.mod_kind.currentData(),'chamfer')
+        self.assertTrue(w.tools['chamfer'].isChecked());self.assertFalse(w.tools['fillet'].isChecked())
+        w.tools['fillet'].click();self.assertEqual(w.mode,'mod');self.assertEqual(w.mod_kind.currentData(),'fillet')
+        self.assertTrue(w.tools['fillet'].isChecked());self.assertFalse(w.tools['chamfer'].isChecked())
+        # wpisana wartość zostaje po zaznaczeniu krawędzi
+        w.mod_size.setValue(2.5);w.edges={a.id:{0}} if False else w.edges
+        w._mod_reset_size();self.assertAlmostEqual(w.mod_size.value(),2.5)
+        # zaznaczanie kilku zaokrągleń bez Shift
+        def mid(f):return np.array(f.Center().toTuple())
+        hits=[]
+        for body in (a,b):
+            f=next(f for f in body.shape.Faces() if k.blend_face_info(body.shape,f))
+            hit=w._blend_under(*w.view.project_one(mid(f)));self.assertIsNotNone(hit);hits.append(hit)
+        w._mod_blend_select(hits[0]);w._mod_blend_select(hits[1]);self.assertEqual(len(w.mod_blends),2)
+        w.mod_size.setValue(1.5);w.apply_mod();self.wait();self.wait()
+        sizes=[round(i['size'],6) for body in w.document.bodies for i in (k.blend_face_info(body.shape,f) for f in body.shape.Faces()) if i]
+        self.assertEqual(sorted(sizes),[1.5,1.5])
+        # usunięcie obiektu: jego kroki znikają z historii
+        w.set_mode(None);self.wait()
+        c=Body('C',k.box(10,10,10).translate((0,60,0))).prepared();w.document.commit([*w.document.bodies,c]);w.refresh()
+        from dataclasses import replace
+        w.document.commit([replace(x,shape=k.transform(x.shape,(0,0,5))) if x.id==c.id else x for x in w.document.bodies]);w.refresh()
+        n=w.document.history_length
+        w.selected=[c.id];w.delete_selected();self.wait();self.wait()
+        self.assertEqual(sorted(x.name for x in w.document.bodies),['A','B']);self.assertLessEqual(w.document.history_length,n-2)
+        self.assertNotIn('delete',[(i.get('op') or {}).get('type') for i in w.document.infos()[0]])
 
     # 0.5.48: przycisk „Anuluj liczenie” pod kostką - widoczny tylko z paskiem, przerywa liczenie, projekt bez zmian
     def test_busy_cancel_button_aborts_and_restores(self):

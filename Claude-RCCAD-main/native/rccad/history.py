@@ -5505,6 +5505,30 @@ def cancel_ply_wall(states,body_id,constraints=(),job=None):
     raise kernel.CadError('Nie znaleziono wstawienia tej ścianki w bieżącej historii.')
 
 
+def related_steps(states, ids):
+    """Kroki osi czasu, które dotyczą WYŁĄCZNIE usuwanych obiektów `ids` (utworzyły je albo zmieniły - przesunięcie, zaokrąglenie, kolor...
+    i niczego innego nie ruszają). Kroki wspólne z innymi obiektami (np. suma z innym obiektem) zostają."""
+    ids = set(ids)
+    out = []
+    for j in range(1, len(states)):
+        before = {b.id: b for b in states[j - 1][0]}
+        after = {b.id: b for b in states[j][0]}
+        changed = {i for i, b in after.items() if before.get(i) is not b}
+        gone = set(before) - set(after)
+        if (changed or gone) and changed | gone <= ids and not (gone and not changed and not (gone <= ids)):
+            out.append(j)
+    return out
+
+
+def purge_steps(states, remove, constraints=(), job=None):
+    """Wycina kroki `remove` z osi czasu i przelicza następne (niezależne kroki są przenoszone bez ponownych obliczeń)."""
+    remove = set(remove)
+    first = min(remove)
+    steps = _steps(states, [j for j in range(first + 1, len(states)) if j not in remove])
+    tail, failed = rebuild(states[first - 1][0], steps, constraints, job)
+    return list(states[:first]) + tail, failed
+
+
 def delete_step(states, j, constraints=(), job=None):
     """Usuwa krok j z osi czasu i przelicza następne."""
     tail, failed = rebuild(states[j - 1][0], _steps(states, range(j + 1, len(states))), constraints, job)

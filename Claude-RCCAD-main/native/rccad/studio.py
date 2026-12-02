@@ -221,7 +221,7 @@ def _label(text, name='label'):
 
 
 # zakładki paska narzędzi: nazwa -> narzędzia w kolejności (nowe funkcje dopisujemy do pasującej zakładki)
-TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft'], 'Edycja': ['mod', 'shell', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
+TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft'], 'Edycja': ['fillet', 'chamfer', 'shell', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
         'Sklejka': ['ply', 'ply_wall', 'ply_between', 'ply_joints', 'ply_cut', 'ply_unfold', 'ply_fold'], 'Przekładnie': ['gear', 'gearpair', 'gearsim'], 'Obudowy': ['enclosure', 'enchole', 'encvent', 'encrib', 'encext', 'encpart', 'encpanel', 'enccable', 'encopt', 'encfit', 'enccheck'],
         'Wzory': ['mirror', 'pattern', 'vent', 'tex'], 'Pomiary': ['mdist', 'mangle', 'mrad', 'mprops'], 'Rysunek': ['drawing', 'autodrawing', 'sheetdrawing', 'plydrawing', 'importdrawing'],
         'Biblioteka': ['libimport', 'libobj', 'libsketch']}
@@ -551,7 +551,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                  ('salign', ui.style_icon('s_salign', 38), 'Wyrównanie szkicu — linia szkicu (albo skrajny punkt okręgu) na krawędzi bryły lub linii innego szkicu'),
                  ('bool', ui.style_icon('bool', 38), 'Boolean / CSG'),
                  ('link', ui.style_icon('link', 38), 'Połącz — bryły zachowują się jak jedna (bez scalania); Rozłącz je rozdziela'),
-                 ('mod', ui.style_icon('mod', 38), 'Edytuj bryłę — zaokrąglenie i fazowanie'),
+                 ('fillet', ui.style_icon('fillet_tool', 38), 'Zaokrąglenie — zaokrągl krawędzie i narożniki bryły; kliknięcie istniejącego zaokrąglenia pozwala je zmienić albo usunąć'),
+                 ('chamfer', ui.style_icon('chamfer_tool', 38), 'Faza — sfazuj krawędzie i narożniki bryły; kliknięcie istniejącej fazy pozwala ją zmienić albo usunąć'),
                  ('split', ui.style_icon('split', 38), 'Przetnij bryłę — płaszczyzną, ścianą, szkicem albo inną bryłą'),
                  ('shell', ui.style_icon('shell', 38), 'Skorupa — wydrąż bryłę i otwórz ściany'),
                  ('thread', ui.style_icon('thread', 38), 'Gwint — gwint wewnętrzny lub zewnętrzny na otworze albo wałku'),
@@ -1541,7 +1542,12 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         # --- edytuj bryłę ---
         self.mod_panel, lay = self._panel(312, 'Edytuj bryłę', 'x_mod', 'Zaokrąglenie i fazowanie krawędzi', plain=True)
         self.mod_kind = ui.Segmented([('Zaokrąglij', 'fillet', 'fillet'), ('Fazuj', 'chamfer', 'chamfer')], 36)
-        self._field(lay, 'Operacja', self.mod_kind)
+        self.mod_kind_row = QWidget()                 # wybór rodzaju jest teraz na przyciskach Zaokrąglenie / Faza w zakładce Edycja
+        kr = QVBoxLayout(self.mod_kind_row)
+        kr.setContentsMargins(0, 0, 0, 0)
+        self._field(kr, 'Operacja', self.mod_kind)
+        lay.addWidget(self.mod_kind_row)
+        self.mod_kind_row.hide()
         self.mod_size = _spin(1, .01, 1e5, 3, .5)
         self.mod_size_pic = self._pic_field(lay, 'Promień zaokrąglenia (mm)', 'md_fillet', self.mod_size, 'Promień zaokrąglenia albo szerokość fazy.')
         self.mod_label = lay.itemAt(lay.count() - 2).widget()
@@ -2232,6 +2238,13 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
     # =====================================================================
     # tryby
     # =====================================================================
+    def _sync_mod_tools(self, mode=None):
+        """Zaznaczenie przycisków Zaokrąglenie / Faza: oba to ten sam tryb 'mod', rozróżnia je rodzaj operacji."""
+        mode = self.mode if mode is None else mode
+        kind = self.mod_kind.currentData() if mode == 'mod' else None
+        for key in ('fillet', 'chamfer'):
+            self.tools[key].setChecked(kind == key)
+
     def toggle_mode(self, key):
         if self.busy:
             return
@@ -2240,6 +2253,19 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             return
         if key in SKETCH_TOOLS:
             self._toggle_sketch_tool(key)
+            return
+        if key in ('fillet', 'chamfer'):
+            if self.mode == 'mod' and self.mod_kind.currentData() == key:
+                self.set_mode(None)
+                return
+            self.mod_kind.blockSignals(True)
+            self.mod_kind.setCurrentIndex(self.mod_kind.findData(key))
+            self.mod_kind.blockSignals(False)
+            if self.mode == 'mod':
+                self._mod_kind_changed()
+                self._sync_mod_tools()
+            else:
+                self.set_mode('mod')
             return
         target = 'plane' if key == 'sketch' else key
         current = 'plane' if self.mode == 'sketch' else self.mode
@@ -2372,6 +2398,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.pat_picking = False
             self._pattern_pick_grid(False)
         self.mod_vertices = {}
+        self.mod_blends = []              # wszystkie zaznaczone istniejące zaokrąglenia / fazy (klik dodaje, bez Shift)
         self.mod_blend = None             # kliknięte istniejące zaokrąglenie / faza (zmiana rozmiaru strzałką, Delete - usunięcie)
         self.t_target = None
         self.t_feature = None
@@ -2383,10 +2410,11 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         for key, button in self.tools.items():
             if key != 'file':
                 button.setChecked(key == ('sketch' if mode == 'plane' else mode))
+        self._sync_mod_tools(mode)
         for key, button in self.pad_buttons.items():
             button.setChecked(key == mode)
         key = 'sketch' if mode in ('plane', 'sketch') else mode
-        tab = TAB_OF.get(key)
+        tab = TAB_OF.get('fillet' if key == 'mod' else key)
         if tab and not (self._tab == 'Ulubione' and key in self.favorites):     # narzędzie z Ulubionych zostaje w Ulubionych
             self.set_tab(tab)
         for p in (self.shape_bar, self.t_editor, self.sk_bar, *self.panels):
@@ -2560,6 +2588,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.mod_size.blockSignals(True)
             self.mod_size.setValue(1.0)
             self.mod_size.blockSignals(False)
+            self._mod_size_auto = False
+            self.mod_kind_row.setVisible(False)
             self._mod_kind_changed()
             self.update_mod_status()
             self.hint('Edytuj bryłę: klikaj krawędzie i narożniki - każde kliknięcie dodaje kolejne, Shift + klik odznacza.')
@@ -7568,6 +7598,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         fillet = self.mod_kind.currentData() == 'fillet'
         self.mod_label.setText('Promień zaokrąglenia (mm)' if fillet else 'Odległość fazy (mm)')
         self.mod_size_pic.setPixmap(ui.icons.pixmap('md_fillet' if fillet else 'md_chamfer', 48))
+        self._sync_mod_tools()
         self._timers['mod'].start()
 
     def _mod_value_changed(self):
@@ -7675,18 +7706,33 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         point, direction, info = found
         self.edges, self.mod_vertices = {}, {}
         self.view.sel_vertices = []
-        self.mod_blend = dict(blend, point=np.asarray(point, float), dir=np.asarray(direction, float), info=info)
+        entry = dict(blend, point=np.asarray(point, float), dir=np.asarray(direction, float), info=info)
+        same = [x for x in self.mod_blends if x['bid'] == entry['bid'] and x['face'] == entry['face']]
+        if same:                                   # ponowny klik w to samo zaokrąglenie odznacza je
+            self.mod_blends = [x for x in self.mod_blends if x not in same]
+            if not self.mod_blends:
+                self._mod_blend_clear()
+                self.update_mod_status()
+                return
+            entry = self.mod_blends[-1]
+        else:
+            self.mod_blends = [*self.mod_blends, entry]
+        self.mod_blend = entry
+        info = entry['info']
+        blend = dict(blend, mesh=entry['mesh'])
         for widget, value in ((self.mod_kind, None), (self.mod_size, round(info['size'], 3))):
             widget.blockSignals(True)
         self.mod_kind.setCurrentIndex(self.mod_kind.findData(info['kind']))
         self.mod_size.setValue(round(info['size'], 3))
         self.mod_kind.blockSignals(False)
         self.mod_size.blockSignals(False)
+        self._mod_size_auto = True              # rozmiar pochodzi z zaznaczonego zaokrąglenia, nie od użytkownika
         self._mod_kind_label()
         name = 'Zaokrąglenie' if info['kind'] == 'fillet' else 'Faza'
-        self.mod_status.setText(f'{name} {info["size"]:.3g} mm: przeciągnij strzałkę albo wpisz nowy rozmiar i Zastosuj; '
-                                'Delete usuwa (zostaje ostry narożnik).')
-        self.view.set_selection_meshes([blend['mesh']])
+        many = f' (zaznaczone: {len(self.mod_blends)}, klik w kolejne dodaje, ponowny klik odznacza)' if len(self.mod_blends) > 1 else ''
+        self.mod_status.setText(f'{name} {info["size"]:.3g} mm{many}: przeciągnij strzałkę albo wpisz nowy rozmiar i Zastosuj; '
+                                'Delete usuwa (zostaje ostry narożnik). Klik w kolejne zaokrąglenia zaznacza je razem, bez Shift.')
+        self.view.set_selection_meshes([x['mesh'] for x in self.mod_blends])
         self.view.set_hover_mesh(None)
         self._blend_hover = None
         self.override = {}
@@ -7700,29 +7746,39 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
 
     def _mod_blend_clear(self):
         if getattr(self, 'mod_blend', None) is not None:
-            self.mod_blend = None
+            self.mod_blend, self.mod_blends = None, []
             self.override = {}
             self.view.set_selection_meshes(None)
             self.view.set_preview_mesh(None)
             self.refresh()
 
     def _mod_blend_preview(self):
-        """Podgląd zmienionego zaokrąglenia / fazy: cała bryła po zmianie (liczona w tle)."""
-        b = self.mod_blend
-        body = self.document.get(b['bid'])
-        if body is None:
+        """Podgląd zmienionych zaokrągleń / faz: bryły po zmianie (liczone w tle). Wszystkie zaznaczone dostają ten sam rozmiar."""
+        blends = list(self.mod_blends) or ([self.mod_blend] if self.mod_blend else [])
+        if not blends:
             return
         size, kind = self.mod_size.value(), self.mod_kind.currentData()
-        sig = ('blend', b['bid'], id(body.shape), tuple(np.round(b['point'], 6)), size, kind)
+        groups = {}
+        for b in blends:
+            body = self.document.get(b['bid'])
+            if body is None:
+                return
+            groups.setdefault(b['bid'], [body, []])[1].append([float(c) for c in b['point']])
+        sig = ('blend', tuple((bid, id(g[0].shape), tuple(tuple(np.round(q, 6)) for q in g[1])) for bid, g in groups.items()), size, kind)
         self._mod_sig = sig
-        if abs(size - b['info']['size']) < 1e-9 and kind == b['info']['kind']:
+        if all(abs(size - b['info']['size']) < 1e-9 and kind == b['info']['kind'] for b in blends):
             self.override = {}
             self.refresh()
             return
-        shape, point = body.shape, [float(c) for c in b['point']]
+        work = [(bid, g[0].shape, g[1]) for bid, g in groups.items()]
 
         def compute():
-            return hist.offloaded_shape(kernel.reblend, shape, point, size, kind)
+            out = {}
+            for bid, shape, points in work:
+                for point in points:
+                    shape, mesh = hist.offloaded_shape(kernel.reblend, shape, point, size, kind)
+                out[bid] = (shape, mesh)
+            return out
 
         def show(value, error):
             if self.mode != 'mod' or getattr(self, '_mod_sig', None) != sig or self.mod_blend is None:
@@ -7732,11 +7788,11 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 self.refresh()
                 self.mod_status.setText(str(error) if error else 'Ta wartość jest za duża dla tego miejsca.')
                 return
-            new_shape, mesh = value
-            self.override = {body.id: replace(body, shape=new_shape, mesh=mesh if mesh is not None else kernel.display_mesh(new_shape))}
+            self.override = {bid: replace(groups[bid][0], shape=sh, mesh=mesh if mesh is not None else kernel.display_mesh(sh)) for bid, (sh, mesh) in value.items()}
             self.refresh()
             name = 'Zaokrąglenie' if kind == 'fillet' else 'Faza'
-            self.mod_status.setText(f'{name}: {b["info"]["size"]:.3g} → {size:g} mm. Zastosuj / Enter zapisuje, Delete usuwa.')
+            many = f' ({len(blends)} zaznaczone)' if len(blends) > 1 else ''
+            self.mod_status.setText(f'{name}{many}: {self.mod_blend["info"]["size"]:.3g} → {size:g} mm. Zastosuj / Enter zapisuje, Delete usuwa.')
 
         self.run_preview('mod', compute, show)
 
@@ -7748,11 +7804,15 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         if body is None or self.busy:
             return
         kind = self.mod_kind.currentData()
+        blends = list(self.mod_blends) or [b]
+        if len(blends) > 1:
+            self._apply_blend_many(blends, size, kind)
+            return
         if size is not None and kind == b['info']['kind'] and not self.step_editing and not self.document.can_redo:
             # zaokrąglenie zrobione krokiem historii: zmiana rozmiaru poprawia ten krok (bez nowego kroku i bez duplikatu)
             step = hist.blend_step(self.document.states(), body.id, b['point'])
             if step is not None:
-                self.mod_blend = None
+                self.mod_blend, self.mod_blends = None, []
                 self.override = {}
                 self.view.set_selection_meshes(None)
                 self.history_edit(step)
@@ -7775,20 +7835,52 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.document.commit([new if x.id == body.id else x for x in self.document.bodies])
 
         def after():
-            self.mod_blend = None
+            self.mod_blend, self.mod_blends = None, []
             self.override = {}
             self.view.set_selection_meshes(None)
             self.view.set_preview_mesh(None)
             if self.mode == 'mod':
                 self.update_mod_status()
-        self.mod_blend = None
+        self.mod_blend, self.mod_blends = None, []
+        self.override = {}
+        self.view.set_handles([])
+        self.view.set_selection_meshes(None)
+        self.run_operation(label, work, apply, after=after)
+
+    def _apply_blend_many(self, blends, size, kind):
+        """Zmiana albo usunięcie kilku zaznaczonych zaokrągleń / faz naraz - jeden krok historii."""
+        steps = [dict(type='reblend', id=x['bid'], point=[float(c) for c in x['point']], size=None if size is None else float(size), kind=kind) for x in blends]
+        label = ('Usunięcie ' if size is None else 'Zmiana ') + f'zaokrągleń / faz ({len(blends)})'
+
+        def work():
+            bodies = list(self.document.bodies)
+            for r in steps:
+                bodies = hist.run_reblend(bodies, r)
+            return bodies
+
+        def apply(new):
+            self.document.pending_op = dict(type='multi', steps=steps)
+            self.document.pending_label = label
+            self.document.pending_icon = 'mod'
+            self.document.commit(list(new))
+
+        def after():
+            self.mod_blend, self.mod_blends = None, []
+            self.override = {}
+            self.view.set_selection_meshes(None)
+            self.view.set_preview_mesh(None)
+            if self.mode == 'mod':
+                self.update_mod_status()
+        self.mod_blend, self.mod_blends = None, []
         self.override = {}
         self.view.set_handles([])
         self.view.set_selection_meshes(None)
         self.run_operation(label, work, apply, after=after)
 
     def _mod_reset_size(self):
-        if not any(self.mod_vertices.values()) and not any(self.edges.values()):
+        """Pierwsza krawędź / narożnik: wartość wpisana wcześniej przez użytkownika zostaje; wraca do 1 mm tylko rozmiar
+        przejęty z wcześniej zaznaczonego istniejącego zaokrąglenia / fazy."""
+        if self.__dict__.pop('_mod_size_auto', False) and not any(self.mod_vertices.values()) and not any(self.edges.values()):
             self.mod_size.blockSignals(True)
             self.mod_size.setValue(1.0)
             self.mod_size.blockSignals(False)
@@ -7882,10 +7974,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             return
         if not ids:
             return
-        if not any(self.edges.values()) and not any(self.mod_vertices.values()):
-            self.mod_size.blockSignals(True)
-            self.mod_size.setValue(1.0)
-            self.mod_size.blockSignals(False)
+        self._mod_reset_size()
         nearest=min(ids,key=lambda i:body.shape.Edges()[i].distance(cq.Vertex.makeVertex(*map(float,hit[2]))))
         self.edges=dict(self.edges);self.edges[body.id]=set(self.edges.get(body.id,()))|ids
         self._mod_pick_order=[*getattr(self,'_mod_pick_order',[]),('edge',body.id,nearest)]
@@ -10921,7 +11010,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         elif chosen is delete:
             self.history_restructure(lambda st, c, job: hist.delete_step(st, index, c, job))
 
-    def history_restructure(self, change):
+    def history_restructure(self, change, then=None):
         """Wyłączenie / usunięcie / zmiana kolejności kroku: nowa oś czasu jest przeliczana w tle, poprzednią można przywrócić strzałką."""
         if self.busy:
             return
@@ -10939,6 +11028,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.selected, self.edges = [], {}
             if failed:
                 self.toast(f'{failed} kroków nie dało się przeliczyć (oznaczone na czerwono) - popraw je albo cofnij zmianę.', 7000)
+            if then is not None:
+                then()
 
         constraints = self._hist_ctx()
         self.run_history(lambda job: change(states, constraints, job), apply)
@@ -11678,11 +11769,42 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.apply_blend_edit(None)          # Delete: zaokrąglenie / faza znika, zostaje ostry narożnik
             return
         clines = bool(self.selected) and all((b := self.document.get(i)) is not None and b.kind == 'cline' for i in self.selected)
+        if not self.busy and self.selected and self.mode is None and not clines and self._purge_deleted():
+            return
         if not self.busy and self.selected and (self.mode is None or clines):     # linia wymiaru: Delete także w otwartym szkicu
             self.document.pending_op = dict(type='delete', ids=list(self.selected))
             self.document.commit([b for b in self.document.bodies if b.id not in self.selected])
             self.selected = []
             self.refresh()
+
+    def _purge_deleted(self):
+        """Usunięcie obiektu wycina z historii także wszystkie kroki, które dotyczyły tylko jego (utworzenie, przesunięcia, zaokrąglenia...),
+        zamiast dokładać krok „Usuń” - historia i pamięć nie rosną od rzeczy, których już nie ma. Zwraca True, gdy przejęło usuwanie."""
+        doc = self.document
+        if doc._redo or doc.pending is not None or doc.keep_future or doc.hold and doc.pending is not None:
+            return False
+        ids = set(self.selected)
+        states = doc.states()
+        related = hist.related_steps(states, ids)
+        if not related:
+            return False
+        keep = [b for b in doc.bodies if b.id not in ids]
+
+        def change(st, c, job):
+            result, failed = hist.purge_steps(st, related, c, job)
+            return result, failed
+
+        def finish():
+            left = [b for b in self.document.bodies if b.id in ids]
+            if left:                                           # część obiektu powstała w kroku wspólnym z innymi - zwykłe usunięcie
+                self.document.pending_op = dict(type='delete', ids=[b.id for b in left])
+                self.document.commit([b for b in self.document.bodies if b.id not in ids])
+            self.selected = []
+            self.refresh()
+            self.toast(f'Usunięto obiekt i {len(related)} powiązanych kroków historii.', 3500)
+
+        self.history_restructure(change, then=finish)
+        return True
 
     def copy_selected(self):
         self.clipboard = [(b.name, b.shape, b.kind, b.plane) for b in self.document.bodies if b.id in self.selected]

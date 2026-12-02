@@ -1,3 +1,13 @@
+# RCCAD Desktop 0.5.92 — Zbiorcze wydanie: usuwanie czyści historię, osobne Zaokrąglenie i Faza, przecinanie, dolny pasek
+
+- **Usuwanie obiektu**: obiekt znika także z historii razem ze wszystkimi krokami, które dotyczyły tylko jego (utworzenie, przesunięcia, zaokrąglenia, kolor...); dalsze kroki są przeliczane. Kroki wspólne z innymi obiektami (np. suma) zostają, a obiekt jest wtedy usuwany zwykłym krokiem. Całość można cofnąć strzałką historii.
+- **Zakładka Edycja**: „Edytuj bryłę” rozdzielone na dwa narzędzia z własnymi ikonami: **Zaokrąglenie** i **Faza**.
+- **Istniejące zaokrąglenia / fazy**: klik zaznacza kolejne bez Shift (ponowny klik odznacza); rozmiar, zmiana i Delete działają na wszystkie zaznaczone naraz (jeden krok historii).
+- **Wartość przed wyborem krawędzi**: rozmiar wpisany przed zaznaczeniem krawędzi zostaje (nie wraca do 1 mm).
+- **Przetnij bryłę**: okno z suwakiem, nachylenie płaszczyzny cięcia (kąty A i B ze strzałkami ◀ ▶), luz do druku 3D przy łącznikach.
+- **Mysz nad okienkami** nie obraca widoku (opcje, Obiekty, paski).
+- **Dolny pasek**: mniejsze przyciski (30 px) i zwijanie ‹ / ›.
+
 # RCCAD Desktop 0.5.91 — Przetnij bryłę: przewijanie, nachylenie cięcia; blokada obracania nad okienkami; mniejszy, zwijany pasek
 
 - **Przetnij bryłę**: okno ma suwak (przyciski Zastosuj / Zamknij zawsze na dole), więc widać wszystkie opcje, także łączniki i luz do druku 3D (pole „Luz (mm)” pojawia się po zaznaczeniu „Połącz części łącznikami”).

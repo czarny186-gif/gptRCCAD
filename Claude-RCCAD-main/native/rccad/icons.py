@@ -1329,7 +1329,11 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             fl(a2, soft); fl(b2, QColor(0, 0, 0, 0))
             fl(a2.intersected(b2), QColor(acc), acc, 1.2)
             st(ink, 2.6); p.drawPath(a2); p.drawPath(b2)
-        elif name == 'mod':
+        elif name == 'chamfer_tool':
+            path2 = _poly_path([(8, 40), (8, 10), (26, 10), (40, 24), (40, 40)])
+            fl(path2, soft)
+            st(acc, 3.0); p.drawLine(26, 10, 40, 24)
+        elif name in ('mod', 'fillet_tool'):
             path = QPainterPath(); path.moveTo(8, 40); path.lineTo(8, 14); path.lineTo(24, 14); path.arcTo(QRectF(12, 14, 24, 24), 90, -90); path.lineTo(40, 40); path.closeSubpath()
             path2 = QPainterPath(); path2.moveTo(8, 40); path2.lineTo(8, 10); path2.lineTo(24, 10); path2.arcTo(QRectF(8, 10, 32, 32), 90, -90); path2.lineTo(40, 40); path2.closeSubpath()
             fl(path2, soft)
