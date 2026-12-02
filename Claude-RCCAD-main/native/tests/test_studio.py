@@ -6979,7 +6979,7 @@ class StudioTests(unittest.TestCase):
         cl=dims.make('XY',dims.ref(sk,(0,0,0)),dims.ref(sk,(5,0,0)),None,False,[sk])
         w.document.commit([sk,step,stl,svg,dxf,solid,cl]);w.refresh()
         self.assertEqual([category(x) for x in (sk,cl,step,stl,svg,dxf,solid)],['sketch','cline','step','mesh','svg','dxf','solid'])
-        self.assertEqual([g[1] for g in GROUPS],['Szkice','Linie konstrukcyjne','Teksty','Bryły','STEP','STL','SVG','DXF','Obudowy'])
+        self.assertEqual([g[1] for g in GROUPS],['Szkice','Linie konstrukcyjne','Teksty','Bryły','STEP','STL','SVG','DXF','Obrazy','Obudowy'])
         for _ in range(3):self.app.processEvents()
         labels=[l.text() for l in w.objects.findChildren(QLabel) if l.objectName()=='group' and l.isVisibleTo(w.objects)]
         for title in ('SZKICE','LINIE KONSTRUKCYJNE','BRYŁY','STEP','STL','SVG','DXF'):
