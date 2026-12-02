@@ -1,3 +1,11 @@
+# RCCAD Desktop 0.5.94 — Obraz jako podkład do szkicu, Skaluj obraz, SIEĆ i poprawki (jedno wydanie z 0.5.93)
+
+- **Importuj obraz** (Biblioteka → Importuj obraz albo Importuj z plikiem PNG / JPG / BMP / GIF / WEBP / TIFF): okno ustawień (tryb: **Oryginał**, **Odcienie szarości**, **Obrys konturów**; szerokość, przezroczystość, płaszczyzna), potem wskazujesz płaszczyznę na polu roboczym (XY, XZ, YZ albo płaska ściana bryły) i obraz się na niej układa. **Obrys konturów** tworzy z rysunku szkic (zamknięte kontury z podglądem progu, uproszczeniem i filtrem drobnych plamek).
+- **Okno Obiekty**: nowa grupa **Obrazy**; obraz zaznacza się tylko tam (nie przeszkadza przy rysowaniu); **zębatka** obok oka otwiera okno startowe obrazu (zmiana trybu, płaszczyzny, rozmiaru, przezroczystości); Przesuń i Obróć działają na zaznaczonym obrazie.
+- **Pomiary → Skaluj obraz**: zaznacz obraz, kliknij szkic odniesienia (linia, okrąg albo dowolny kształt) i dwa punkty na obrazie - obraz skaluje się i przesuwa do szkicu (linia: także obrót), podgląd na żywo, Cofnij.
+- **Wydajność**: obraz to jedna tekstura rysowana pod siatką i szkicami (bez wybierania, przyciągania, przekrojów); dane trafiają na kartę graficzną raz, pamięć procesora jest zwalniana, przesuwanie to sama macierz. Piksele zapisują się w projekcie jako images/<skrót>.png.
+- Z 0.5.93 (nie wydane osobno): **SIEĆ** (Edycja), pierścienie nachylenia cięcia na bryle (Przetnij bryłę), Shift przy prostokącie daje kwadrat, osie współrzędnych kończą się na brzegu siatki, czytelny komunikat w symulacji kół zębatych.
+
 # RCCAD Desktop 0.5.93 — SIEĆ, nachylenie cięcia na bryle, Shift = kwadrat, osie do rozmiaru siatki
 
 - **SIEĆ** (Edycja): ścianki prostopadłe do płaszczyzny szkicu z linii, idą w głąb bryły, końce linii dochodzą do bryły, a ścianka wypełnia tylko prześwit (nie wchodzi w materiał). Profil: klik w linię szkicu, Ctrl / Shift dokłada kolejne (siatka), ponowny klik zdejmuje. Grubość, strona (symetrycznie / jedna / druga), zakres (do następnej ściany / przez całość / na głębokość), odwrócenie kierunku, wydłużanie krzywych do bryły. Podgląd na żywo, krok historii „Sieć”.

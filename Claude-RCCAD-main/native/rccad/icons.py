@@ -316,6 +316,29 @@ def _draw_web(p, ink, acc, soft, pen):
     p.drawPolygon(QPolygonF([QPointF(12.5, 22), QPointF(36, 14), QPointF(37.5, 17), QPointF(14, 25.5)]))
 
 
+def _draw_image(p, ink, acc, soft, pen):
+    """Obraz-podkład: ramka ze zdjęciem (góry i słońce w kolorze akcentu)."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.4)); p.drawRoundedRect(QRectF(6, 9, 36, 30), 3.5, 3.5)
+    p.setBrush(Qt.NoBrush); p.setPen(pen(ink, 2.4))
+    p.drawPolyline(QPolygonF([QPointF(8, 34), QPointF(18, 22), QPointF(25, 30), QPointF(31, 24), QPointF(40, 34)]))
+    p.setBrush(QColor(acc)); p.setPen(Qt.NoPen); p.drawEllipse(QPointF(32, 17), 3.6, 3.6)
+
+
+def _draw_imgscale(p, ink, acc, soft, pen):
+    """Skalowanie obrazu do szkicu: ramka obrazu, pomarańczowy wymiar (strzałka dwustronna) i mały okrąg odniesienia."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.2)); p.drawRoundedRect(QRectF(5, 7, 30, 24), 3, 3)
+    p.setBrush(Qt.NoBrush); p.setPen(pen(ink, 2.0)); p.drawPolyline(QPolygonF([QPointF(7, 27), QPointF(15, 17), QPointF(21, 24), QPointF(27, 18), QPointF(33, 27)]))
+    p.setPen(pen(acc, 2.8)); p.drawLine(QPointF(8, 40), QPointF(42, 40)); p.drawLine(QPointF(8, 36), QPointF(8, 44)); p.drawLine(QPointF(42, 36), QPointF(42, 44))
+    p.drawEllipse(QPointF(37, 19), 6, 6)
+
+
+def _draw_cog(p, ink, acc, soft, pen):
+    """Zębatka (ustawienia): koło zębate z otworem w kolorze akcentu."""
+    path = _gear_path(24, 24, 12.5, 17.5, 8)
+    p.setBrush(soft); p.setPen(pen(ink, 2.4)); p.drawPath(path)
+    p.setBrush(QColor(acc)); p.setPen(Qt.NoPen); p.drawEllipse(QPointF(24, 24), 5.2, 5.2)
+
+
 def _draw_twist(p, ink, acc, soft, pen):
     """TWIST: pionowa belka skręcona wokół osi (boki jak taśma) i pomarańczowa strzałka obrotu wokół osi."""
     band = QPainterPath(); band.moveTo(14, 42); band.cubicTo(14, 30, 30, 22, 30, 8); band.lineTo(36, 8); band.cubicTo(36, 22, 22, 30, 24, 42); band.closeSubpath()
@@ -551,6 +574,10 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
         _draw_twist(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_web', 'web'):
         _draw_web(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_image', 'image'):
+        _draw_image(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_imgscale', 'imgscale'):
+        _draw_imgscale(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('tw_global', 'tw_local'):
         local = kind == 'tw_local'
         if local:
@@ -1260,6 +1287,12 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             _draw_twist(p, ink, acc, soft, pen)
         elif name == 'web':
             _draw_web(p, ink, acc, soft, pen)
+        elif name in ('image', 'libimage'):
+            _draw_image(p, ink, acc, soft, pen)
+        elif name == 'imgscale':
+            _draw_imgscale(p, ink, acc, soft, pen)
+        elif name == 'cog':
+            _draw_cog(p, ink, acc, soft, pen)
         elif name == 'enclosure':
             # obudowa: przerywana ramka (przestrzeń) wokół dwóch elementów, pomarańczowe narożniki
             p.setBrush(QColor(soft)); p.setPen(pen(ink, 2.2)); p.drawRect(QRectF(14, 22, 10, 12)); p.drawEllipse(QPointF(31, 28), 5, 5)

@@ -6599,6 +6599,85 @@ class StudioTests(unittest.TestCase):
         ids=[h['id'] for h in w.view.handles];self.assertIn('spA',ids);self.assertIn('spB',ids)
         w._hv=None;w.handle_dragged('spA',w._sp_ring_r*np.radians(20));self.assertAlmostEqual(w.sp_tilt[0].value(),20.0,1);w.handle_released('spA');self.assertIsNone(w._hv)
 
+    # 0.5.94: obraz jako podkład (import, tryby, kontury -> szkic, ustawienia z listy Obiekty, przesuwanie, zapis, skalowanie do szkicu)
+    def test_image_underlay_import_modes_contours_move_save_and_scale(self):
+        from PySide6.QtGui import QImage,QPainter,QColor,QPen
+        from PySide6.QtWidgets import QDialog
+        from rccad import imagebg,image_ui,objects
+        w=self.w;tmp=Path(tempfile.mkdtemp(prefix='rccad-img-'))
+        img=QImage(400,300,QImage.Format_RGB32);img.fill(QColor('white'))
+        p=QPainter(img);p.setPen(QPen(QColor('black'),6));p.drawRect(60,60,160,120);p.drawEllipse(250,80,100,100);p.end()
+        path=str(tmp/'rys.png');img.save(path)
+        self.assertIn('libimage',w.tools);self.assertIn('imgscale',w.tools);self.assertIn('imgscale',TABS['Pomiary']);self.assertIn('libimage',TABS['Biblioteka'])
+        settings=dict(mode='orig',opacity=.6,width=100.0,plane='XY',threshold=None,dark=True,tolerance=1.2,min_length=12.0,keep=False)
+        def settle():                                       # okno ustawień otwiera się po zakończeniu wczytywania (timer), potem może ruszyć kolejna operacja
+            for _ in range(6):
+                end=time.monotonic()+20
+                while w.busy and time.monotonic()<end:self.app.processEvents();time.sleep(.005)
+                self.app.processEvents();time.sleep(.02)
+            self.assertFalse(w.busy)
+        import contextlib
+        @contextlib.contextmanager
+        def dlg(values):                                   # funkcje zamiast MagicMock: PySide gubi się na obiektach z atrapą w klasie
+            with patch.object(image_ui.ImageDialog,'exec',new=lambda self:QDialog.Accepted),patch.object(image_ui.ImageDialog,'values',new=lambda self:values):
+                yield
+        # import: okno ustawień, ułożenie na płaszczyźnie XY
+        with dlg(settings):
+            w.import_image(path);settle()
+        imgs=[b for b in w.document.bodies if b.kind=='image'];self.assertEqual(len(imgs),1);b=imgs[0]
+        info=b.meta['image'];self.assertEqual((info['w'],info['h'],info['mode']),(400,300,'orig'));self.assertAlmostEqual(info['height'],75.0,3)
+        self.assertEqual(objects.category(b),'image');self.assertEqual(w.selected,[])                 # po ułożeniu nic nie jest zaznaczone
+        self.assertNotIn(b.id,[x.id for x in w.view.bodies])                                           # obraz nie jest w scenie bryl: nie da się go zaznaczyć na polu roboczym
+        self.assertIn(b.id,w.view._img_layers);self.assertNotIn(b.id,[x.id for x in w.export_bodies()])
+        self.assertIn(b.id,w.objects.rows);self.assertIsNotNone(w.objects.rows[b.id].findChild(QToolButton,'cfg'))   # zębatka przy oku
+        # zębatka: zmiana na odcienie szarości, rozmiar i przezroczystość
+        with dlg(dict(settings,mode='gray',width=200.0,opacity=.3,plane='keep')):
+            w.image_settings(b.id);settle()
+        b=w.document.get(b.id);self.assertEqual((b.meta['image']['mode'],b.meta['image']['width']),('gray',200.0));self.assertAlmostEqual(b.meta['image']['opacity'],.3,3)
+        self.assertEqual(w.view._img_layers[b.id]['key'][1],'gray')
+        tex=w.view._img_layers[b.id]['item'];self.assertEqual(tex.data.shape[:2],(400,300))
+        # wskazanie płaszczyzny na polu roboczym: tryb 'plane', klik w płaszczyznę układa obraz
+        n=len(w.document.bodies)
+        with dlg(dict(settings,plane='pick')):
+            w.import_image(path);settle()
+        self.assertEqual(w.mode,'plane');self.assertIsNotNone(w._img_job)
+        w._image_plane_picked('XZ');self.assertIsNone(w.mode);self.assertEqual(len(w.document.bodies),n+1)
+        xz=[x for x in w.document.bodies if x.kind=='image'][-1];self.assertAlmostEqual(abs(xz.meta['image']['n'][1]),1.0,6)   # leży w płaszczyźnie XZ
+        w.set_mode('plane');w._img_job=dict(kind='new');w.set_mode(None);self.assertIsNone(w._img_job)   # Esc przerywa wskazywanie
+        # obrys konturów: szkice zamiast obrazu
+        n=len(w.document.bodies)
+        with dlg(dict(settings,mode='contour',width=100.0)):
+            w.import_image(path);settle()
+        sk=[x for x in w.document.bodies[n:]];self.assertTrue(all(x.kind=='sketch' for x in sk));self.assertGreaterEqual(len(sk),4)    # obrys i wnętrze prostokąta i koła
+        self.assertTrue(all(x.shape.IsClosed() for x in sk));box=k.bounds(k.compound([x.shape for x in sk]));self.assertAlmostEqual(box.xlen,(350-60+6)*.25,0)
+        # przesuwanie i obracanie: obraz zaznacza się tylko w oknie Obiekty
+        w.set_mode(None);w.objects_select(b.id,Qt.NoModifier);self.assertEqual(w.selected,[b.id])
+        c0=np.array(b.meta['image']['center'])
+        out=hist.run_transform(list(w.document.bodies),dict(type='transform',id=b.id,mode='move',v=[10.0,5.0,0.0]));moved=next(x for x in out if x.id==b.id)
+        self.assertTrue(np.allclose(np.array(moved.meta['image']['center'])-c0,(10,5,0),atol=1e-6));self.assertTrue(np.allclose(k.bounds(moved.shape).center.toTuple(),np.array(k.bounds(b.shape).center.toTuple())+(10,5,0),atol=1e-5))
+        rot=hist.run_transform(list(w.document.bodies),dict(type='transform',id=b.id,mode='rotate',v=[0.0,0.0,90.0]));r=next(x for x in rot if x.id==b.id)
+        self.assertAlmostEqual(abs(r.meta['image']['u'][1]),1.0,6)
+        w.set_mode('move');self.assertIsNotNone(w.t_target);w.t_spins[0].setValue(20.0);w.apply_transform();self.wait();self.wait()
+        self.assertAlmostEqual(w.document.get(b.id).meta['image']['center'][0]-c0[0],20.0,5)
+        # zapis i otwarcie projektu: piksele obrazu wracają z pliku
+        proj=tmp/'p.rccad';w.document.save(proj);sha=w.document.get(b.id).meta['image']['sha'];imagebg.store.clear();imagebg._cache.clear()
+        loaded=Document.load(proj);lb=loaded.get(b.id);self.assertEqual(lb.kind,'image');self.assertIn(sha,imagebg.store);self.assertEqual(imagebg.texture(sha,'gray',.5).shape,(400,300,4))
+        # Pomiary -> Skaluj obraz: linia 50 mm, dwa punkty na obrazie 100 mm od siebie -> skala 0,5
+        w.set_mode(None);b=w.document.get(b.id);line=Body('Wzorzec',k.polyline('XY',[(0,0),(50,0)]),'sketch','XY').prepared();w.document.commit([*w.document.bodies,line]);w.refresh()
+        w.selected=[b.id];w.tools['imgscale'].click();self.assertEqual(w.mode,'imgscale');self.assertEqual(w.isc_image,b.id)
+        frame=imagebg.frame_of_meta(w.document.get(b.id).meta['image']);w.isc_sketch=line.id;w.isc_ref=imagebg.sketch_reference(line.shape,frame)
+        self.assertEqual(w.isc_ref[0],'line');w.isc_points=[(-50.0,0.0),(50.0,0.0)];w._imgscale_preview();self.assertAlmostEqual(w.isc_fit[1],.5,6)
+        w0=w.document.get(b.id).meta['image']['width'];w.apply_imgscale();self.assertIsNone(w.mode)
+        after=w.document.get(b.id).meta['image'];self.assertAlmostEqual(after['width'],w0*.5,5)
+        self.assertTrue(np.allclose(after['center'],(25.0,0,0),atol=1e-5),after['center'])                 # punkt (-30,0) obrazu trafia na początek linii (0,0): środek (20,0) -> (25,0)
+        self.assertTrue(np.allclose(np.array(after['center'])+np.array(after['u'])*(-after['width']/2)*0+np.array(after['u'])*(-25.0),(0,0,0),atol=1e-5))
+        w.document.undo();self.assertAlmostEqual(w.document.get(b.id).meta['image']['width'],w0,5)          # cofnij przywraca skalę
+        # obrazy ukryte okiem nie są rysowane
+        w._set_hidden([b.id],True);w.refresh();self.assertNotIn(b.id,w.view._img_layers)
+        w._set_hidden([b.id],False);w.selected=[b.id];w.refresh();lay=w.view._img_layers[b.id];self.assertIn(lay['outline'],w.view.items)       # zaznaczony obraz ma pomarańczową ramkę
+        w.selected=[];w.refresh();self.assertNotIn(lay['outline'],w.view.items)
+        w.selected=[b.id];w.delete_selected();settle();self.assertFalse([x for x in w.document.bodies if x.kind=='image' and x.id==b.id]);self.assertNotIn(b.id,w.view._img_layers)
+
     # 0.5.48: przycisk „Anuluj liczenie” pod kostką - widoczny tylko z paskiem, przerywa liczenie, projekt bez zmian
     def test_busy_cancel_button_aborts_and_restores(self):
         import threading,time

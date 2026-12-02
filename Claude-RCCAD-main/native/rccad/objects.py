@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSc
 from . import icons, shell_ui as ui
 
 GROUPS = (('sketch', 'Szkice', 'sketch'), ('cline', 'Linie konstrukcyjne', 'cline'), ('text', 'Teksty', 'text'), ('solid', 'Bryły', 'solid'),
-          ('step', 'STEP', 'step'), ('mesh', 'STL', 'stl'), ('svg', 'SVG', 'svg'), ('dxf', 'DXF', 'dxf'), ('encl', 'Obudowy', 'enclosure'))
+          ('step', 'STEP', 'step'), ('mesh', 'STL', 'stl'), ('svg', 'SVG', 'svg'), ('dxf', 'DXF', 'dxf'), ('image', 'Obrazy', 'image'), ('encl', 'Obudowy', 'enclosure'))
 WIDTH = 292
 
 QSS = """
@@ -50,6 +50,8 @@ def category(body):
     DXF), a reszta jak dotąd - szkice, teksty, bryły."""
     if body.kind == 'cline':
         return 'cline'
+    if body.kind == 'image':
+        return 'image'            # obraz-podkład (Import → obraz): zaznacza się tylko tutaj, na liście
     if body.kind == 'encl' or (body.kind == 'solid' and (body.meta or {}).get('enclosure')):
         return 'encl'             # definicja obudowy i obudowy z Generatora obudów (także podstawa i pokrywa)
     source = getattr(body, 'source', '')
@@ -134,7 +136,10 @@ class Row(QWidget):
             badge.setToolTip(f'Jeden element: {count} kształtów razem')
             lay.addWidget(badge)
         lay.addSpacing(8)        # przyciski tuż za nazwą (odstęp zależy od długości nazwy), reszta wiersza pusta
-        for key, icon_name, tip, active in (('hide', 'eyeoff' if hidden else 'eye', 'Pokaż' if hidden else 'Ukryj', hidden),
+        buttons = [('hide', 'eyeoff' if hidden else 'eye', 'Pokaż' if hidden else 'Ukryj', hidden)]
+        if kind == 'image':          # zębatka tuż przy oku: ustawienia obrazu (tryb, płaszczyzna, rozmiar, przezroczystość)
+            buttons.append(('cfg', 'cog', 'Ustawienia obrazu: tryb, płaszczyzna, rozmiar, przezroczystość', False))
+        for key, icon_name, tip, active in (*buttons,
                                             ('lock', 'lock' if locked else 'unlock', 'Włącz (odblokuj)' if locked else 'Wyłącz (nie do zaznaczania)', locked),
                                             ('del', 'trash', 'Usuń', False)):
             b = QToolButton()
@@ -356,6 +361,7 @@ class ObjectsPanel(QFrame):
     folder_hide = Signal(object)          # id elementów grupy
     folder_delete = Signal(object)
     folder_select = Signal(object, object)   # id elementów grupy, modyfikatory (Shift / Ctrl - dodaj do zaznaczenia)
+    image_settings = Signal(str)          # zębatka przy obrazie: okno ustawień obrazu
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -414,7 +420,7 @@ class ObjectsPanel(QFrame):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         outer.addWidget(self.scroll, 1)
-        self.hint = QLabel('Shift / Ctrl + klik – wiele pozycji · dwuklik – zmiana nazwy · prawy przycisk – grupy · Delete – usuń zaznaczone')
+        self.hint = QLabel('Shift / Ctrl + klik – wiele pozycji · dwuklik – zmiana nazwy · prawy przycisk – grupy · Delete – usuń zaznaczone · obrazy zaznacza się tylko tutaj')
         self.hint.setObjectName('small')
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet('font-size:10px;color:#7d93a6;padding:0 4px;')
@@ -495,7 +501,7 @@ class ObjectsPanel(QFrame):
         lay = QVBoxLayout(body)
         lay.setContentsMargins(0, 0, 2, 0)
         lay.setSpacing(2)
-        hooks = dict(hide=self.hide_toggled.emit, lock=self.lock_toggled.emit, **{'del': self.delete_requested.emit})
+        hooks = dict(hide=self.hide_toggled.emit, lock=self.lock_toggled.emit, cfg=self.image_settings.emit, **{'del': self.delete_requested.emit})
         self.rows = {}
         self._folder_headers = []
         any_item = False

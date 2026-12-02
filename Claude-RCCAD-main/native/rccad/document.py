@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 import uuid
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 import cadquery as cq
 import numpy as np
 from .kernel import CadError, DisplayMesh, Frame, display_mesh, heavy, mesh_deferred, valid
@@ -68,6 +68,9 @@ class Body:
     def placed(self, shape, matrix):
         """Bryła po sztywnym przesunięciu / obrocie (macierz 3x4): blacha przenosi swój przepis razem z kształtem
         i dalej daje się rozkładać i zginać (zwykła zmiana kształtu - changed() - oznacza ją jako edytowaną)."""
+        if self.kind == 'image' and (self.meta or {}).get('image'):
+            from .imagebg import placed_body            # obraz-podkład: środek i osie przesuwają się razem z kształtem
+            return placed_body(self, shape, matrix)
         if self.threads:
             from .threads import transformed
             m = np.eye(4)
@@ -121,6 +124,8 @@ class Body:
     def changed(self, shape, mesh=False):
         """Ta sama bryła z nowym kształtem. mesh: gotowa siatka (np. policzona w procesie liczącym); domyślnie liczona tutaj."""
         meta = None
+        if self.kind == 'image' and self.meta:
+            meta = dict(self.meta)           # obraz zachowuje opis (skrót danych, tryb, położenie)
         if self.kind == 'sketch' and self.meta and self.meta.get('surface'):
             meta = dict(self.meta)
         if self.kind == 'solid' and self.meta and self.meta.get('sheet'):
@@ -830,6 +835,7 @@ class Document:
         virtual = self._virtual_shapes(states, current) if compact else set()
         shapes, index, vindex = [], {}, {}
         metas, meta_index, entries, entry_index = [], {}, [], {}
+        image_shas = set()
         manifest = {"app": "RCCAD_DESKTOP", "version": 3, "units": "mm", "pack": "shapes.pack", "shapes": [], "metas": metas,
                     "entries": entries, "states": [], "current": current, "constraints": self.constraints}
         if self.default_color:
@@ -868,6 +874,8 @@ class Document:
                                 ref = shape_ref(body.shape, allow_virtual)
                                 replay = replay or ref < 0
                                 entry = self._entry(body, ref)
+                                if body.kind == 'image' and (body.meta or {}).get('image', {}).get('sha'):
+                                    image_shas.add(body.meta['image']['sha'])
                                 if body.meta:
                                     text = json.dumps(body.meta, sort_keys=True, ensure_ascii=False)
                                     if text not in meta_index:
@@ -891,6 +899,10 @@ class Document:
                 if len(text.encode('utf-8')) > self.MAX_MANIFEST or len(shapes) > self.MAX_SHAPES or offset > self.MAX_TOTAL:
                     raise CadError("Projekt przekracza dopuszczalny rozmiar (za długa historia). Usuń stare kroki historii.")
                 archive.writestr("manifest.json", text)
+                from .imagebg import store as image_store
+                for sha in sorted(image_shas):             # piksele obrazów-podkładów (raz na obraz, bez względu na liczbę kroków historii)
+                    if sha in image_store:
+                        archive.writestr(f"images/{sha}.png", image_store[sha], compress_type=ZIP_STORED)
             os.replace(temp_path, path)
             if mark:      # autozapis (mark=False) nie zmienia ścieżki projektu ani stanu „zapisany”
                 self.path = path
@@ -907,9 +919,9 @@ class Document:
             raise CadError("Nieprawidłowa struktura projektu.")
         kind = item.get('kind', 'solid')
         plane = item.get('plane', 'XY')
-        if plane == 'CUSTOM' and kind == 'sketch':
+        if plane == 'CUSTOM' and kind in ('sketch', 'image'):
             plane = Frame.from_dict(item['frame'])
-        if kind not in ('solid', 'mesh', 'sketch', 'cline', 'encl') or not (isinstance(plane, Frame) or plane in ('XY', 'XZ', 'YZ')):
+        if kind not in ('solid', 'mesh', 'sketch', 'cline', 'encl', 'image') or not (isinstance(plane, Frame) or plane in ('XY', 'XZ', 'YZ')):
             raise CadError("Nieprawidłowy typ obiektu lub płaszczyzna.")
         meta = item.get('meta')
         group = item.get('group', '')
@@ -933,6 +945,13 @@ class Document:
                 if archive.getinfo("manifest.json").file_size > cls.MAX_MANIFEST:
                     raise CadError("Nieprawidłowy manifest projektu.")
                 manifest = json.loads(archive.read("manifest.json"))
+                from . import imagebg
+                for info in infos:                          # obrazy-podkłady: piksele wracają do magazynu (nazwa pliku = skrót SHA-1 zawartości)
+                    name = info.filename
+                    if name.startswith('images/') and name.endswith('.png') and imagebg.SHA.fullmatch(name[7:-4]) and 0 < info.file_size <= imagebg.MAX_BYTES:
+                        data = archive.read(name)
+                        if imagebg.put(data) != name[7:-4]:
+                            imagebg.store.pop(imagebg.put(data), None)
                 if manifest.get('app') != 'RCCAD_DESKTOP' or manifest.get('version') not in (1, 2, 3):
                     raise CadError("To nie jest obsługiwany projekt RCCAD Desktop.")
                 if manifest['version'] in (1, 2) and len(infos) > 3001:

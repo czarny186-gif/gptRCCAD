@@ -722,6 +722,30 @@ def pan_arrow(view, event):
     return True
 
 
+class ImageLayer(gl.GLImageItem):
+    """Obraz-podkład: jedna tekstura rysowana pod resztą sceny (bez zapisu głębi - nie zasłania szkiców ani brył). Dane pikseli
+    są kopiowane do karty graficznej raz; potem pamięć procesora jest zwalniana, a przesunięcie / obrót to tylko macierz."""
+
+    def __init__(self, data):
+        super().__init__(data, smooth=True, glOptions='translucent')
+        self.setDepthValue(-1000)
+        self.failed = False
+
+    def paint(self):
+        if self.failed or (self.data is None and self.texture is None):
+            return
+        GL.glDepthMask(GL.GL_FALSE)           # obraz nie zapisuje głębi: siatka, płaszczyzny i szkice na tej samej płaszczyźnie rysują się nad nim
+        try:
+            super().paint()
+        except Exception:               # np. tekstura za duża dla karty - obraz się nie rysuje, reszta sceny działa dalej
+            self.failed = True
+            return
+        finally:
+            GL.glDepthMask(GL.GL_TRUE)
+        if not self._needUpdate and self.data is not None:
+            self.data = None            # tekstura jest już na karcie graficznej: pamięć procesora zwolniona
+
+
 class CadView(gl.GLViewWidget):
     edgeClicked = Signal(str, int, bool, bool)  # bryła, krawędź, dodaj do zaznaczenia, cały łańcuch styczny
     planeClicked = Signal(str)
@@ -1084,7 +1108,65 @@ class CadView(gl.GLViewWidget):
             self.addItem(self._thread_preview)
         self.update()
 
+    def set_images(self, items, highlight=()):
+        """Obrazy-podkłady: items = [(id, opis obrazu z meta['image'], widoczny)]. Tekstura powstaje tylko wtedy, gdy zmienił się
+        obraz, tryb albo przezroczystość; samo położenie to macierz (bez przeliczeń). Obrazy nie biorą udziału w wybieraniu myszą."""
+        from . import imagebg
+        layers = self.__dict__.setdefault('_img_layers', {})
+        live = set()
+        for bid, info, visible in items:
+            if not visible or not imagebg.valid_info(info) or info['sha'] not in imagebg.store:
+                continue
+            live.add(bid)
+            key = (info['sha'], info['mode'], info['opacity'])
+            entry = layers.get(bid)
+            if entry is None or entry['key'] != key:
+                if entry is not None and entry['item'] in self.items:
+                    self.removeItem(entry['item'])
+                try:
+                    item = ImageLayer(imagebg.texture(*key))
+                except Exception:
+                    layers.pop(bid, None)
+                    continue
+                entry = layers[bid] = dict(key=key, item=item, base=QMatrix4x4())
+            geo = repr((info['center'], info['u'], info['v'], info['n'], info['width'], info['height']))
+            if entry.get('placed') != geo:
+                entry['placed'] = geo
+                entry['base'] = QMatrix4x4(*[float(c) for c in imagebg.world_matrix(info).flatten()])
+            self._apply_image_matrix(bid)
+            if entry['item'] not in self.items:
+                self.addItem(entry['item'])
+            on = bid in highlight                       # zaznaczony / wskazany na liście obraz: pomarańczowa ramka
+            if on and entry.get('outline') is None:
+                w, h = float(info['w']), float(info['h'])
+                entry['outline'] = gl.GLLinePlotItem(pos=np.array([(0, 0, 0), (w, 0, 0), (w, h, 0), (0, h, 0), (0, 0, 0)], np.float32),
+                                                     color=(.95, .42, .02, 1), width=2.6, antialias=True, mode='line_strip')
+                entry['outline'].setDepthValue(5)
+                self._apply_image_matrix(bid)
+            outline = entry.get('outline')
+            if outline is not None and (outline in self.items) != on:
+                self.addItem(outline) if on else self.removeItem(outline)
+        for bid in [b for b in layers if b not in live]:
+            entry = layers.pop(bid)
+            for item in (entry['item'], entry.get('outline')):
+                if item is not None and item in self.items:
+                    self.removeItem(item)
+        imagebg._cache.clear()                          # zdekodowane piksele nie zostają w pamięci: tekstura jest już w obiekcie warstwy
+        self.update()
+
+    def _apply_image_matrix(self, bid):
+        entry = self.__dict__.get('_img_layers', {}).get(bid)
+        if entry is None:
+            return
+        moved = self._body_m.get(bid)
+        matrix = entry['base'] if moved is None else moved * entry['base']
+        entry['item'].setTransform(matrix)
+        if entry.get('outline') is not None:
+            entry['outline'].setTransform(matrix)
+
     def _apply_body_matrix(self, bid):
+        if bid in self.__dict__.get('_img_layers', {}):
+            self._apply_image_matrix(bid)
         thread = self.__dict__.get('_thread_items', {}).get(bid)
         if thread is not None:
             m = self._body_m.get(bid)
