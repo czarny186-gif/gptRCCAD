@@ -69,8 +69,9 @@ def main():
             crash_file.write(''.join(traceback.format_exception(args.exc_type,args.exc_value,args.exc_traceback))+'\n')
         threading.excepthook=thread_hook
         from PySide6.QtCore import QTimer
-        beat=[None]          # uzbrajane po starcie okna: budowa okna przy uruchomieniu to nie zawieszenie
+        beat=[_time.monotonic()]          # uzbrojone od razu: zawieszenie podczas uruchamiania (ładowanie modułów, budowa okna) też zostawia stosy w crash.log
         heart=QTimer();heart.setInterval(250);heart.timeout.connect(lambda:beat.__setitem__(0,_time.monotonic()) if beat[0] is not None else None);heart.start()
+        started=[False]
         def watchdog():                      # okno nie reaguje >8 s: zapisz stosy wszystkich wątków (do diagnozy zawieszeń)
             reported=0.0
             while True:
@@ -78,7 +79,7 @@ def main():
                 if beat[0] is None:
                     continue
                 gap=_time.monotonic()-beat[0]
-                if gap>8 and _time.monotonic()-reported>60:
+                if gap>(8 if started[0] else 25) and _time.monotonic()-reported>60:      # przy starcie dłuższy próg: zimne ładowanie bibliotek bywa wolne
                     reported=_time.monotonic()
                     crash_file.write(f"\n--- brak reakcji okna od {gap:.0f} s ({_time.strftime('%H:%M:%S')}) ---\n")
                     faulthandler.dump_traceback(crash_file,all_threads=True)
@@ -94,6 +95,8 @@ def main():
         return StudioWindow()
     if splash is not None:
         window=run_with_splash(app,splash,build)
+        try:activity.note('okno zbudowane')
+        except Exception:pass
     else:
         window=build()
     if args.demo:
@@ -114,7 +117,8 @@ def main():
     except Exception:
         pass
     try:
-        beat[0]=_time.monotonic()
+        beat[0]=_time.monotonic();started[0]=True
+        activity.note('okno gotowe')
     except Exception:
         pass
     return app.exec()

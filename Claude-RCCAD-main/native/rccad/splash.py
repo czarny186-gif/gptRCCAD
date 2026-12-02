@@ -92,11 +92,14 @@ def run_with_splash(app, splash, build):
     state = {}
 
     def load():
+        from . import activity
         try:
+            activity.note('ładowanie modułów: start')
             import cadquery  # noqa: F401
             from rccad import kernel, studio  # noqa: F401
         except Exception as exc:  # błąd zgłosi build()
             state['error'] = exc
+        activity.note('ładowanie modułów: koniec' + (f' (błąd: {state["error"]!r})' if 'error' in state else ''))
         state['done'] = True
 
     worker = threading.Thread(target=load, daemon=True)
@@ -106,6 +109,8 @@ def run_with_splash(app, splash, build):
         app.processEvents()
         time.sleep(.016)
     splash.set_text('Tworzenie okna…')
+    from . import activity
+    activity.note('budowa okna: start')
     app.processEvents()
     window = build()
     return window

@@ -1,3 +1,7 @@
+# RCCAD Desktop 0.5.95 — diagnostyka uruchamiania
+
+- Zawieszenie podczas startu (ekran „Uruchamianie…”, okno się nie tworzy) zostawia teraz stosy wszystkich wątków w crash.log (po 25 s, a po starcie okna po 8 s), a activity.log zapisuje fazy: ładowanie modułów, budowa okna, okno gotowe. Funkcje bez zmian względem 0.5.94.
+
 # RCCAD Desktop 0.5.94 — Obraz jako podkład do szkicu, Skaluj obraz, SIEĆ i poprawki (jedno wydanie z 0.5.93)
 
 - **Importuj obraz** (Biblioteka → Importuj obraz albo Importuj z plikiem PNG / JPG / BMP / GIF / WEBP / TIFF): okno ustawień (tryb: **Oryginał**, **Odcienie szarości**, **Obrys konturów**; szerokość, przezroczystość, płaszczyzna), potem wskazujesz płaszczyznę na polu roboczym (XY, XZ, YZ albo płaska ściana bryły) i obraz się na niej układa. **Obrys konturów** tworzy z rysunku szkic (zamknięte kontury z podglądem progu, uproszczeniem i filtrem drobnych plamek).
