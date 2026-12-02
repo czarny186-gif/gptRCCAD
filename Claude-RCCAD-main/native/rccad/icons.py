@@ -305,6 +305,17 @@ def _draw_tilt(p, ink, acc, soft, pen):
     p.setBrush(QColor(acc)); p.setPen(Qt.NoPen); p.drawPolygon(QPolygonF([QPointF(41, 4), QPointF(36, 11), QPointF(46, 11)]))
 
 
+def _draw_web(p, ink, acc, soft, pen):
+    """SIEĆ: otwarte pudełko (widok z góry pod skosem) z dwiema pomarańczowymi ściankami krzyżującymi się w środku."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    p.drawPolygon(QPolygonF([QPointF(6, 16), QPointF(30, 8), QPointF(43, 18), QPointF(19, 28)]))
+    p.drawPolygon(QPolygonF([QPointF(6, 16), QPointF(19, 28), QPointF(19, 42), QPointF(6, 30)]))
+    p.drawPolygon(QPolygonF([QPointF(19, 28), QPointF(43, 18), QPointF(43, 32), QPointF(19, 42)]))
+    p.setBrush(QColor(acc)); p.setPen(pen(acc, 1.6))
+    p.drawPolygon(QPolygonF([QPointF(18, 12), QPointF(24.5, 10.6), QPointF(31.5, 23), QPointF(25, 24.6)]))
+    p.drawPolygon(QPolygonF([QPointF(12.5, 22), QPointF(36, 14), QPointF(37.5, 17), QPointF(14, 25.5)]))
+
+
 def _draw_twist(p, ink, acc, soft, pen):
     """TWIST: pionowa belka skręcona wokół osi (boki jak taśma) i pomarańczowa strzałka obrotu wokół osi."""
     band = QPainterPath(); band.moveTo(14, 42); band.cubicTo(14, 30, 30, 22, 30, 8); band.lineTo(36, 8); band.cubicTo(36, 22, 22, 30, 24, 42); band.closeSubpath()
@@ -538,6 +549,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
         _draw_tilt(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind == 'x_twist':
         _draw_twist(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_web', 'web'):
+        _draw_web(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('tw_global', 'tw_local'):
         local = kind == 'tw_local'
         if local:
@@ -1245,6 +1258,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             _draw_tilt(p, ink, acc, soft, pen)
         elif name == 'twist':
             _draw_twist(p, ink, acc, soft, pen)
+        elif name == 'web':
+            _draw_web(p, ink, acc, soft, pen)
         elif name == 'enclosure':
             # obudowa: przerywana ramka (przestrzeń) wokół dwóch elementów, pomarańczowe narożniki
             p.setBrush(QColor(soft)); p.setPen(pen(ink, 2.2)); p.drawRect(QRectF(14, 22, 10, 12)); p.drawEllipse(QPointF(31, 28), 5, 5)

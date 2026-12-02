@@ -1,3 +1,11 @@
+# RCCAD Desktop 0.5.93 — SIEĆ, nachylenie cięcia na bryle, Shift = kwadrat, osie do rozmiaru siatki
+
+- **SIEĆ** (Edycja): ścianki prostopadłe do płaszczyzny szkicu z linii, idą w głąb bryły, końce linii dochodzą do bryły, a ścianka wypełnia tylko prześwit (nie wchodzi w materiał). Profil: klik w linię szkicu, Ctrl / Shift dokłada kolejne (siatka), ponowny klik zdejmuje. Grubość, strona (symetrycznie / jedna / druga), zakres (do następnej ściany / przez całość / na głębokość), odwrócenie kierunku, wydłużanie krzywych do bryły. Podgląd na żywo, krok historii „Sieć”.
+- **Przetnij bryłę**: pierścienie A i B na narzędziu cięcia w widoku (przeciąganie zmienia nachylenie płaszczyzny; kąty zgodne z polami w oknie).
+- **Szkic**: Shift przy rysowaniu prostokąta / prostokąta od środka / elipsy daje równe boki (kwadrat, okrąg).
+- **Pole robocze**: osie współrzędnych kończą się na brzegu siatki (nie ±1000 mm).
+- **Symulacja kół zębatych**: brak błędu przy obiekcie, który nie jest kołem z generatora (czytelny komunikat).
+
 # RCCAD Desktop 0.5.92 — Zbiorcze wydanie: usuwanie czyści historię, osobne Zaokrąglenie i Faza, przecinanie, dolny pasek
 
 - **Usuwanie obiektu**: obiekt znika także z historii razem ze wszystkimi krokami, które dotyczyły tylko jego (utworzenie, przesunięcia, zaokrąglenia, kolor...); dalsze kroki są przeliczane. Kroki wspólne z innymi obiektami (np. suma) zostają, a obiekt jest wtedy usuwany zwykłym krokiem. Całość można cofnąć strzałką historii.

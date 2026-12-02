@@ -41,6 +41,7 @@ from .matchsize_ui import MatchSizeTools
 from .stepedit_ui import StepEditTools
 from .tilt_ui import TiltTools
 from .twist_ui import TwistTools
+from .web_ui import WebTools
 from .sketchtools_ui import SketchTools, SKETCH_TOOLS
 from .sketchplace_ui import SketchPlace
 from .enclosure_ui import EnclosureTools
@@ -185,21 +186,27 @@ class _HistChip(QToolButton):
 
 
 
-def _tilted_normal(normal, a, b):
-    """Normalna płaszczyzny obrócona o a stopni wokół pierwszej i b stopni wokół drugiej osi leżącej w tej płaszczyźnie."""
+def _rotate_about(vec, axis, deg):
+    t = np.radians(deg)
+    return vec * np.cos(t) + np.cross(axis, vec) * np.sin(t) + axis * (axis @ vec) * (1 - np.cos(t))
+
+
+def _tilt_axes(normal, a=0.0):
+    """Dwie osie obrotu leżące w płaszczyźnie cięcia: u (stała) i v po obrocie o a stopni wokół u."""
     n = np.array(normal, float)
     n = n / np.linalg.norm(n)
     ref = np.array((0., 0., 1.)) if abs(n[2]) < .9 else np.array((1., 0., 0.))
     u = np.cross(n, ref)
     u /= np.linalg.norm(u)
     v = np.cross(n, u)
+    return n, u, _rotate_about(v, u, a)
 
-    def rot(vec, axis, deg):
-        t = np.radians(deg)
-        return vec * np.cos(t) + np.cross(axis, vec) * np.sin(t) + axis * (axis @ vec) * (1 - np.cos(t))
-    n = rot(n, u, a)
-    v = rot(v, u, a)
-    n = rot(n, v, b)
+
+def _tilted_normal(normal, a, b):
+    """Normalna płaszczyzny obrócona o a stopni wokół pierwszej i b stopni wokół drugiej osi leżącej w tej płaszczyźnie."""
+    n, u, v = _tilt_axes(normal, a)
+    n = _rotate_about(n, u, a)
+    n = _rotate_about(n, v, b)
     return [float(c) for c in n / np.linalg.norm(n)]
 
 
@@ -221,7 +228,7 @@ def _label(text, name='label'):
 
 
 # zakładki paska narzędzi: nazwa -> narzędzia w kolejności (nowe funkcje dopisujemy do pasującej zakładki)
-TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft'], 'Edycja': ['fillet', 'chamfer', 'shell', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
+TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft'], 'Edycja': ['fillet', 'chamfer', 'shell', 'web', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
         'Sklejka': ['ply', 'ply_wall', 'ply_between', 'ply_joints', 'ply_cut', 'ply_unfold', 'ply_fold'], 'Przekładnie': ['gear', 'gearpair', 'gearsim'], 'Obudowy': ['enclosure', 'enchole', 'encvent', 'encrib', 'encext', 'encpart', 'encpanel', 'enccable', 'encopt', 'encfit', 'enccheck'],
         'Wzory': ['mirror', 'pattern', 'vent', 'tex'], 'Pomiary': ['mdist', 'mangle', 'mrad', 'mprops'], 'Rysunek': ['drawing', 'autodrawing', 'sheetdrawing', 'plydrawing', 'importdrawing'],
         'Biblioteka': ['libimport', 'libobj', 'libsketch']}
@@ -236,7 +243,7 @@ MEASURE_MODES = ('mdist', 'mangle', 'mrad', 'mprops')
 DRAWING_MODES = ('drawing', 'autodrawing', 'sheetdrawing', 'plydrawing')
 
 
-class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlace, EnclosureTools, EnclosureHoleTools, EnclosureVentTools, EnclosureRibTools, EnclosureExternalTools, EnclosurePartitionTools, EnclosurePanelTools, EnclosureCableTools, EnclosureOptimizeTools, EnclosureFitTools, VentTools, TextureTools, EnclosureCheckTools, EnclosureLibraryTools, GearTools, GearPairTools, GearSimTools, LinkTools, SectionTools, ScaleTools, ColorTools, MatchSizeTools, PlywoodTools, QMainWindow):
+class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, SketchTools, SketchPlace, EnclosureTools, EnclosureHoleTools, EnclosureVentTools, EnclosureRibTools, EnclosureExternalTools, EnclosurePartitionTools, EnclosurePanelTools, EnclosureCableTools, EnclosureOptimizeTools, EnclosureFitTools, VentTools, TextureTools, EnclosureCheckTools, EnclosureLibraryTools, GearTools, GearPairTools, GearSimTools, LinkTools, SectionTools, ScaleTools, ColorTools, MatchSizeTools, PlywoodTools, QMainWindow):
     def __init__(self):
         super().__init__()
         self.document = Document()
@@ -555,6 +562,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                  ('chamfer', ui.style_icon('chamfer_tool', 38), 'Faza — sfazuj krawędzie i narożniki bryły; kliknięcie istniejącej fazy pozwala ją zmienić albo usunąć'),
                  ('split', ui.style_icon('split', 38), 'Przetnij bryłę — płaszczyzną, ścianą, szkicem albo inną bryłą'),
                  ('shell', ui.style_icon('shell', 38), 'Skorupa — wydrąż bryłę i otwórz ściany'),
+                 ('web', ui.style_icon('web', 38), 'SIEĆ — ścianki prostopadłe do szkicu z linii, dochodzą do bryły i wypełniają prześwit (żeberka, przegrody)'),
                  ('thread', ui.style_icon('thread', 38), 'Gwint — gwint wewnętrzny lub zewnętrzny na otworze albo wałku'),
                  ('sheet', ui.style_icon('sheet', 38), 'Konwertuj na blachę — wybierz płaski prostokąt prostopadłościanu'),
                  ('flange', ui.style_icon('flange', 38), 'Kołnierz — wybierz krawędź blachy'),
@@ -2021,12 +2029,13 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self._build_matchsize_panel()
         self._build_tilt_panel()
         self._build_twist_panel()
+        self._build_web_panel()
         self._build_gear_panel()
         self._build_gearpair_panel()
         self._build_gearsim_panel()
         self._build_link_panel()
         self._build_section()
-        self.panels = (*self.ply_panels(), self.scale_panel, self.color_panel, self.matchsize_panel, self.tilt_panel, self.twist_panel, self.gear_panel, self.gearpair_panel, self.gearsim_panel, self.link_panel, *self.ms_panels.values(), *self.dr_panels.values(), self.ex_panel, self.ex_bar, self.rev_panel, self.sweep_panel, self.loft_panel, self.shell_panel, self.thread_panel, self.sheet_panel, self.flange_panel, self.hem_panel, self.rules_panel, self.bool_panel, self.mod_panel, self.sp_panel, self.mir_panel, self.pat_panel, self.text_panel, self.off_panel, self.sf_panel, *self.sketch_tool_panels(), *self.sketch_place_panels(), self.enc_panel, self.eh_panel, self.ev_panel, self.er_panel, self.ex_panel_w, self.ep_panel, self.pn_panel, self.cb_panel, self.op_panel, self.ft_panel, self.vn_panel, self.xt_panel, self.chk_panel, *self.mt_panels.values())
+        self.panels = (*self.ply_panels(), self.scale_panel, self.color_panel, self.matchsize_panel, self.tilt_panel, self.twist_panel, self.web_panel, self.gear_panel, self.gearpair_panel, self.gearsim_panel, self.link_panel, *self.ms_panels.values(), *self.dr_panels.values(), self.ex_panel, self.ex_bar, self.rev_panel, self.sweep_panel, self.loft_panel, self.shell_panel, self.thread_panel, self.sheet_panel, self.flange_panel, self.hem_panel, self.rules_panel, self.bool_panel, self.mod_panel, self.sp_panel, self.mir_panel, self.pat_panel, self.text_panel, self.off_panel, self.sf_panel, *self.sketch_tool_panels(), *self.sketch_place_panels(), self.enc_panel, self.eh_panel, self.ev_panel, self.er_panel, self.ex_panel_w, self.ep_panel, self.pn_panel, self.cb_panel, self.op_panel, self.ft_panel, self.vn_panel, self.xt_panel, self.chk_panel, *self.mt_panels.values())
         for p in self.panels:
             p.adjustSize()
 
@@ -2143,7 +2152,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             return True
         if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.isActiveWindow() and not self.busy:
             action = {'extrude': self.apply_extrude, 'revolve': self.apply_revolve, 'shell': self.apply_shell, 'sweep': self.apply_sweep, 'loft': self.apply_loft, 'bool': self.apply_bool, 'mod': self.apply_mod, 'split': self.apply_split, 'mirror': self.apply_mirror, 'pattern': self.apply_pattern,
-                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'matchsize': self.apply_matchsize, 'sfit': self.apply_sfit, 'salign': self.apply_salign, 'enclosure': self.apply_enclosure, 'enchole': self.apply_enchole, 'encvent': self.apply_encvent, 'encrib': self.apply_encrib, 'encext': self.apply_encext, 'encpart': self.apply_encpart, 'encpanel': self.apply_encpanel, 'enccable': self.apply_enccable, 'encopt': self.apply_encopt, 'encfit': self.apply_encfit, 'vent': self.apply_vent, 'tex': self.apply_tex, 'enccheck': self.enccheck_run, 'tilt': self.apply_tilt, 'twist': self.apply_twist, 'gear': self.apply_gear, 'gearpair': self.apply_gearpair, 'gearsim': self.toggle_gearsim, 'link': self.apply_link, 'drawing': self.apply_drawing, 'autodrawing': self.apply_drawing,
+                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'matchsize': self.apply_matchsize, 'sfit': self.apply_sfit, 'salign': self.apply_salign, 'enclosure': self.apply_enclosure, 'enchole': self.apply_enchole, 'encvent': self.apply_encvent, 'encrib': self.apply_encrib, 'encext': self.apply_encext, 'encpart': self.apply_encpart, 'encpanel': self.apply_encpanel, 'enccable': self.apply_enccable, 'encopt': self.apply_encopt, 'encfit': self.apply_encfit, 'vent': self.apply_vent, 'tex': self.apply_tex, 'enccheck': self.enccheck_run, 'tilt': self.apply_tilt, 'twist': self.apply_twist, 'web': self.apply_web, 'gear': self.apply_gear, 'gearpair': self.apply_gearpair, 'gearsim': self.toggle_gearsim, 'link': self.apply_link, 'drawing': self.apply_drawing, 'autodrawing': self.apply_drawing,
                       'ply': self.apply_ply_panel, 'ply_wall': self.apply_ply_wall, 'ply_between': self.apply_ply_between, 'ply_joints': self.apply_ply_joints}.get(self.mode)
             if action is None and self.mode == 'sketch' and self.tool == 'text' and self.txt and self.txt['stage'] == 'edit':
                 action = self.apply_text
@@ -2315,6 +2324,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         self.mz_pending, self.mz_ref = {}, None
         if self.mode == 'link' and mode != 'link':
             self._link_leave()
+        if self.mode == 'web' and mode != 'web':
+            self._web_leave()
         if self.mode == 'twist' and mode != 'twist':
             self._tx_leave()                    # TWIST: pamięć podglądu zwolniona
         if self.mode == 'gearsim' and mode != 'gearsim':
@@ -2544,6 +2555,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self._tilt_enter()
         elif mode == 'twist':
             self._twist_enter()
+        elif mode == 'web':
+            self._web_enter()
         elif mode == 'gear':
             self._gear_enter()
         elif mode == 'gearpair':
@@ -3195,9 +3208,19 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         else:
             self.choose_tool('rect')
 
+    def _square_lock(self, u, v):
+        """Shift przy rysowaniu prostokąta / prostokąta od środka / elipsy: wszystkie boki równe (kwadrat, okrąg)."""
+        if self.points and self.tool in ('rect', 'centerRect', 'ellipse') and QApplication.keyboardModifiers() & Qt.ShiftModifier:
+            a = self.points[0]
+            du, dv = u - a[0], v - a[1]
+            side = max(abs(du), abs(dv))
+            return a[0] + (side if du >= 0 else -side), a[1] + (side if dv >= 0 else -side)
+        return u, v
+
     def sketch_moved(self, plane, u, v):
         if self.mode != 'sketch' or self.busy:
             return
+        u, v = self._square_lock(u, v)
         self.last_uv = (u, v)
         drawing = bool(self.points) or (self.tool == 'circleTangent2' and bool(self.tangent_lines))
         self.view.set_marker(kernel.to_world(self.sketch_plane, u, v), label=self.view.snap_label)
@@ -3301,6 +3324,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
     def sketch_clicked(self, plane, u, v):
         if self.mode != 'sketch' or self.busy:
             return
+        u, v = self._square_lock(u, v)
         t = self.tool
         try:
             if t == 'trim':
@@ -4194,6 +4218,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
                 self._measure_hover(x,y)
             elif self.mode == 'twist':
                 self.twist_hover(x, y)
+            elif self.mode == 'web':
+                self.web_hover(x, y)
             elif self.mode in ('drawing', 'autodrawing') and self._hover_sketch(x, y) is not None:
                 pass                                   # rysunek: szkic pod kursorem też się podświetla (rysunek ze szkicu)
             elif self.mode in ('sheetpick', 'plyfoldpick', 'scale', 'color') or self.mode in DRAWING_MODES or (self.mode == 'rules' and self.rl_pick):
@@ -4472,6 +4498,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.pick_tilt(x, y)
         elif self.mode == 'twist':
             self.pick_twist(x, y)
+        elif self.mode == 'web':
+            self.pick_web(x, y, shift)
         elif self.mode == 'gearsim':
             self.pick_gearsim(x, y)
         elif self.mode == 'link':
@@ -8532,6 +8560,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             recipe.update(tool=self.sp_ref['tool'])
         if method in ('plane', 'face'):
             a, b = float(self.sp_tilt[0].value()), float(self.sp_tilt[1].value())
+            self._sp_base_normal = list(recipe['normal'])
             if a or b:
                 recipe['normal'] = _tilted_normal(recipe['normal'], a, b)
                 recipe['tilt'] = [a, b]
@@ -8582,7 +8611,18 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
         start = c - n * float((c - origin) @ n)
         b = kernel.bounds(body.shape)
         length = max(b.xlen, b.ylen, b.zlen) * .35
-        self.view.set_handles([dict(id='split', start=start, tip=start + n * length, dir=n, color=(.94, .6, .13, 1))])
+        handles = [dict(id='split', start=start, tip=start + n * length, dir=n, color=(.94, .6, .13, 1))]
+        base = getattr(self, '_sp_base_normal', None)
+        if base is not None:                       # pierścienie nachylenia: obrót wokół dwóch osi leżących w płaszczyźnie cięcia
+            a = float(self.sp_tilt[0].value())
+            _, u, v = _tilt_axes(base, a)
+            r = length * .9
+            self._sp_ring_r = r
+            for hid, axis, col in (('spA', u, (.89, .31, .33, 1)), ('spB', v, (.14, .64, .42, 1))):
+                e1 = np.cross(axis, n)
+                e1 = e1 / max(np.linalg.norm(e1), 1e-9)
+                handles.append(dict(id=hid, kind='ring', ring=(start, axis, r), tip=start + e1 * r, dir=np.cross(axis, e1), color=col, label='A' if hid == 'spA' else 'B'))
+        self.view.set_handles(handles)
 
     def update_split_preview(self):
         if self.mode != 'split':
@@ -10298,6 +10338,11 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             if self._hv is None:
                 self._hv = self.sp_offset.value()
             self.sp_offset.setValue(round(self._hv + delta, 1))
+        elif hid in ('spA', 'spB') and self.mode == 'split':
+            spin = self.sp_tilt[0 if hid == 'spA' else 1]
+            if self._hv is None:
+                self._hv = spin.value()
+            spin.setValue(round(max(-180.0, min(180.0, self._hv + math.degrees(delta / max(getattr(self, '_sp_ring_r', 1.0), 1e-6)))), 1))
         elif hid == 'shell':
             if self._hv is None:
                 self._hv = self.sh_thick.value()
@@ -10371,7 +10416,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             self.twist_handle_released()
         elif hid == 'mod':
             self._place_mod_handle()
-        elif hid == 'split':
+        elif hid in ('split', 'spA', 'spB'):
             self._place_split_handle()
         elif hid == 'shell':
             self._place_shell_handle()
@@ -12550,7 +12595,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, SketchTools, SketchPlac
             return
         if key in (Qt.Key_Return, Qt.Key_Enter):
             action = {'extrude': self.apply_extrude, 'revolve': self.apply_revolve, 'shell': self.apply_shell, 'sweep': self.apply_sweep, 'loft': self.apply_loft, 'bool': self.apply_bool, 'mod': self.apply_mod, 'split': self.apply_split, 'mirror': self.apply_mirror, 'pattern': self.apply_pattern,
-                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'twist': self.apply_twist,
+                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'twist': self.apply_twist, 'web': self.apply_web,
                       'ply': self.apply_ply_panel, 'ply_wall': self.apply_ply_wall, 'ply_between': self.apply_ply_between, 'ply_joints': self.apply_ply_joints}.get(self.mode)
             if action is None and self.mode == 'sketch' and self.tool == 'text' and self.txt and self.txt['stage'] == 'edit':
                 action = self.apply_text

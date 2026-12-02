@@ -942,6 +942,7 @@ class CadView(gl.GLViewWidget):
         if key == self._grid_key:
             return
         self._grid_key = key
+        self._fit_axes()
         frame = kernel.frame_of(plane)
         m = QMatrix4x4()
         x, y, n = (np.array(vec, float) for vec in (frame.xdir, frame.ydir, frame.normal))
@@ -998,6 +999,13 @@ class CadView(gl.GLViewWidget):
         ov = getattr(self, 'overlay', None)
         if ov is not None:
             ov.update()
+
+    def _fit_axes(self):
+        """Osie współrzędnych kończą się na brzegu siatki (a nie ±1000 mm daleko za polem roboczym)."""
+        half = max(self.grid_w, self.grid_h) / 2
+        for (item, direction), symmetric in zip(getattr(self, 'axis_lines', ()), (True, True, False)):
+            d = np.asarray(direction, float)
+            item.setData(pos=np.array([d * (-half if symmetric else 0.0), d * half], dtype=np.float32))
 
     def _refresh_axes(self):
         """Oś patrzenia wzdłuż osi świata (np. widok z góry) rzutowałaby się jako skośna kreska - wtedy ją chowamy."""

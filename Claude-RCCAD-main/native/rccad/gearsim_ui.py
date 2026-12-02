@@ -156,7 +156,10 @@ class GearSimTools:
         if role(b) < role(a):                         # koła z pary - w kolejności z okna Para kół (koło 1, koło 2)
             a, b = b, a
         try:
-            sim = km.Simulation(self._gs_wheel(a), self._gs_wheel(b))
+            wa, wb = self._gs_wheel(a), self._gs_wheel(b)
+            if wa is None or wb is None:
+                raise GearError('To nie jest koło zębate z generatora (brak danych koła) - symulacja niemożliwa.')
+            sim = km.Simulation(wa, wb)
         except GearError as exc:
             self.gs_sim, self.gs_first = None, None
             self.gs_status.setText(f'<span style="color:#c4373c;font-weight:700;">✖ {exc}</span>')

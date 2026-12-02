@@ -6563,6 +6563,42 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(sorted(x.name for x in w.document.bodies),['A','B']);self.assertLessEqual(w.document.history_length,n-2)
         self.assertNotIn('delete',[(i.get('op') or {}).get('type') for i in w.document.infos()[0]])
 
+    # 0.5.93: SIEĆ, osie do rozmiaru siatki, Shift = kwadrat, pierścienie nachylenia cięcia
+    def test_web_axes_square_and_split_tilt_handles(self):
+        import cadquery as cq
+        w=self.w
+        inner=cq.Workplane('XY').box(94,54,30,centered=(True,True,False)).translate((0,0,3)).val()
+        shell=cq.Workplane('XY').box(100,60,30,centered=(True,True,False)).val().cut(inner)
+        box=Body('Pudełko',shell,'solid').prepared()
+        fr=k.Frame((0,0,30),(1,0,0),(0,0,1))
+        s1=Body('Linia 1',k.polyline(fr,[(-20,0),(20,0)]),'sketch',fr).prepared();s2=Body('Linia 2',k.polyline(fr,[(0,-10),(0,10)]),'sketch',fr).prepared()
+        w.document.commit([box,s1,s2]);w.refresh()
+        self.assertIn('web',w.tools);self.assertIn('web',__import__('rccad.studio',fromlist=['TABS']).TABS['Edycja'])
+        w.tools['web'].click();self.assertEqual(w.mode,'web')
+        self.assertEqual(w.web_body,box.id)                               # jedyna bryła jest wybrana sama
+        w.web_sketches=[s1.id,s2.id];w._web_sync()
+        r=w.web_recipe();self.assertEqual((r['type'],r['extent'],r['side']),('web','next','sym'))
+        n0=len(w.document.infos()[0]);v0=box.shape.Volume()
+        w.apply_web();self.wait();self.wait()
+        out=w.document.get(box.id);self.assertGreater(out.shape.Volume()-v0,9000)                 # 94x3x27 + 54x3x27 minus przecięcie
+        self.assertEqual(len(w.document.infos()[0]),n0+1);self.assertEqual(w.document.infos()[0][-1]['op']['type'],'web')
+        again=hist.run_recipe(w.document.states()[-2][0],w.document.infos()[0][-1]['op']);self.assertAlmostEqual(next(b for b in again if b.id==box.id).shape.Volume(),out.shape.Volume(),1)
+        # osie współrzędnych kończą się na brzegu siatki
+        w.view.set_grid_params(width=100,height=60);w.view._refresh_grid()
+        ends=[float(np.abs(np.asarray(item.pos)).max()) for item,_ in w.view.axis_lines]
+        self.assertTrue(all(e<=50.0+1e-6 for e in ends),ends)
+        # Shift przy prostokącie: równe boki
+        w.set_mode(None);w.set_mode('sketch');w.choose_tool('rect');w.points=[(0.0,0.0)]
+        from unittest import mock
+        with mock.patch.object(QApplication,'keyboardModifiers',staticmethod(lambda:Qt.ShiftModifier)):
+            self.assertEqual(w._square_lock(30.0,10.0),(30.0,30.0));self.assertEqual(w._square_lock(-5.0,20.0),(-20.0,20.0))
+        self.assertEqual(w._square_lock(30.0,10.0),(30.0,10.0))
+        # cięcie: pierścienie nachylenia w widoku zmieniają kąty
+        w.set_mode(None);b2=Body('B',k.box(40,40,40)).prepared();w.document.commit([b2]);w.refresh()
+        w.set_mode('split');w.sp_id=b2.id;w.sp_method.setCurrentIndex(0);w.update_split_status()
+        ids=[h['id'] for h in w.view.handles];self.assertIn('spA',ids);self.assertIn('spB',ids)
+        w._hv=None;w.handle_dragged('spA',w._sp_ring_r*np.radians(20));self.assertAlmostEqual(w.sp_tilt[0].value(),20.0,1);w.handle_released('spA');self.assertIsNone(w._hv)
+
     # 0.5.48: przycisk „Anuluj liczenie” pod kostką - widoczny tylko z paskiem, przerywa liczenie, projekt bez zmian
     def test_busy_cancel_button_aborts_and_restores(self):
         import threading,time
