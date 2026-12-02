@@ -8,8 +8,3 @@ FULL_VERSION = f'{__version__}-{BUILD}' if BUILD else __version__
 CREATED = '27.10.2026'      # początek projektu
 AUTHOR = 'Radosław Czarnota'
 
-try:
-    from . import ocpfix
-    ocpfix.repair()          # musi być przed pierwszym importem cadquery
-except Exception:
-    pass

@@ -95,6 +95,8 @@ def run_with_splash(app, splash, build):
         from . import activity
         try:
             activity.note('ładowanie modułów: start')
+            from . import ocpfix
+            ocpfix.repair()
             import cadquery  # noqa: F401
             from rccad import kernel, studio  # noqa: F401
         except Exception as exc:  # błąd zgłosi build()

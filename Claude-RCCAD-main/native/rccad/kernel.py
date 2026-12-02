@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import threading
 from math import isfinite
 from pathlib import Path
+from . import ocpfix
+ocpfix.repair()          # puste OCP.IVtk* (brak vtk) łamały import cadquery
 import cadquery as cq
 import numpy as np
 from OCP.BRep import BRep_Tool
