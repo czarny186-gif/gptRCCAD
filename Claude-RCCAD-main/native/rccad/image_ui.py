@@ -41,7 +41,7 @@ PLANES = (('pick', 'Wskaż na polu roboczym'), ('XY', 'XY (podstawa)'), ('XZ', '
 
 
 def _default_settings(info):
-    return dict(mode='orig', opacity=.7, width=100.0, plane='pick', threshold=None, dark=True, tolerance=1.2, min_length=12.0, keep=False)
+    return dict(mode='orig', opacity=.7, width=100.0, plane='pick', threshold=None, dark=True, tolerance=1.2, min_length=12.0, smooth=.7, keep=False)
 
 
 def _thumb(sha, mode, threshold, dark, size=380):
@@ -203,6 +203,19 @@ class ImageDialog(QDialog):
         self.min_length.setToolTip('Drobne plamki i kropki krótsze niż ta długość nie tworzą szkiców.')
         d.addWidget(stepper(self.min_length))
         c.addLayout(d)
+        g = QHBoxLayout()
+        g.addWidget(QLabel('Gładkość'))
+        self.smooth = QSlider(Qt.Horizontal)
+        self.smooth.setRange(0, 100)
+        self.smooth.setValue(int(round(float(s.get('smooth', .7)) * 100)))
+        self.smooth.setToolTip('Miękkość obrysu: wyższa - linie płynne i zaokrąglone (krzywe zamiast łamanych), 0 - ostre odcinki jak w oryginale.')
+        self.smooth_value = QLabel('')
+        self.smooth_value.setMinimumWidth(40)
+        self.smooth.valueChanged.connect(lambda v: self.smooth_value.setText('łamana' if v == 0 else f'{v}%'))
+        self.smooth_value.setText('łamana' if self.smooth.value() == 0 else f'{self.smooth.value()}%')
+        g.addWidget(self.smooth, 1)
+        g.addWidget(self.smooth_value)
+        c.addLayout(g)
         self.keep = QCheckBox('Zostaw obraz jako podkład')
         self.keep.setChecked(bool(s['keep']))
         self.keep.setToolTip('Obok szkicu zostaje obraz (tryb oryginał), np. do sprawdzenia obrysu.')
@@ -266,7 +279,7 @@ class ImageDialog(QDialog):
     def values(self):
         return dict(mode=self._mode(), opacity=self.opacity.value() / 100.0, width=float(self.size_mm.value()), plane=self.plane.currentData(),
                     threshold=int(self.threshold.value()), dark=self.dark.isChecked(), tolerance=float(self.tolerance.value()),
-                    min_length=float(self.min_length.value()), keep=self.keep.isChecked())
+                    min_length=float(self.min_length.value()), smooth=self.smooth.value() / 100.0, keep=self.keep.isChecked())
 
 
 class ImageTools:
@@ -393,10 +406,10 @@ class ImageTools:
             plane = frame
 
         def build():
-            loops = imagebg.trace(info['sha'], s['threshold'], s['dark'], s['tolerance'], s['min_length'])
+            loops = imagebg.trace(info['sha'], s['threshold'], s['dark'], s['tolerance'], s['min_length'], float(s.get('smooth', 0.0)))
             if not loops:
                 raise kernel.CadError('Nie znaleziono konturów - zmień próg albo ustaw „Ciemne linie na jasnym tle”.')
-            wires = imagebg.contour_wires(plane, loops, (info['w'], info['h']), width, center)
+            wires = imagebg.contour_wires(plane, loops, (info['w'], info['h']), width, center, spline=float(s.get('smooth', 0.0)) > 0)
             if not wires:
                 raise kernel.CadError('Nie udało się zbudować szkiców z konturów obrazu.')
             folder = f'Obrys: {name}'[:60] if len(wires) > 1 else ''

@@ -323,7 +323,35 @@ def simplify_loop(points, tolerance):
     return out if len(out) >= 3 else points
 
 
-def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0):
+def soften_loop(points, smooth):
+    """Wygładzenie zamkniętej pętli bez kurczenia (Taubin: krok do średniej sąsiadów, potem lekki krok z powrotem) - schodki
+    po pikselach znikają, narożniki dostają łagodne zaokrąglenie. smooth 0..1: im więcej, tym bardziej miękki kontur."""
+    p = np.asarray(points, float)
+    n = len(p)
+    if n < 8 or smooth <= 0:
+        return p
+    rounds = int(min(6 + 120 * float(smooth), max(2, n // 3)))
+    for _ in range(rounds):
+        p = p + .5 * ((np.roll(p, 1, axis=0) + np.roll(p, -1, axis=0)) / 2.0 - p)
+        p = p - .53 * ((np.roll(p, 1, axis=0) + np.roll(p, -1, axis=0)) / 2.0 - p)
+    return p
+
+
+def resample_loop(points, spacing, minimum=8, maximum=360):
+    """Zamknięta pętla przepróbkowana równomiernie co `spacing` (długość łuku): mało punktów, równe odstępy - gładka krzywa przez nie."""
+    p = np.asarray(points, float)
+    q = np.vstack([p, p[:1]])
+    seg = np.hypot(*(q[1:] - q[:-1]).T)
+    total = float(seg.sum())
+    if total < 1e-9:
+        return p
+    count = int(np.clip(round(total / max(float(spacing), 1e-6)), minimum, maximum))
+    at = np.concatenate([[0.0], np.cumsum(seg)])
+    t = np.linspace(0, total, count, endpoint=False)
+    return np.column_stack([np.interp(t, at, q[:, 0]), np.interp(t, at, q[:, 1])])
+
+
+def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0, smooth=0.0):
     """Kontury obrazu: lista (N, 2) punktów (x w prawo, y w dół, w pikselach obrazu zapisanego) zamkniętych pętli.
     threshold - próg jasności 0..255 (None: Otsu); dark - kontury ciemnych linii na jasnym tle (False: odwrotnie)."""
     gray = gray_of(pixels(sha))
@@ -339,7 +367,10 @@ def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0):
         perimeter = float(np.hypot(*(np.roll(loop, -1, axis=0) - loop).T).sum())
         if perimeter < min_length:
             continue
-        loop = simplify_loop(_smooth(loop), max(.2, float(tolerance)))
+        if smooth > 0:          # miękki kontur: wygładzenie bez kurczenia i równomierne punkty (przez nie przejdzie krzywa)
+            loop = resample_loop(soften_loop(_smooth(loop), smooth), max(2.0, float(tolerance) * 2.5) / k)
+        else:
+            loop = simplify_loop(_smooth(loop), max(.2, float(tolerance)))
         if len(loop) < 3:
             continue
         # środek piksela (k > 1: blok k×k) -> współrzędne obrazu zapisanego, początek w lewym górnym rogu
@@ -349,7 +380,7 @@ def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0):
     return out
 
 
-def contour_wires(plane, loops, size_px, width_mm, center=None):
+def contour_wires(plane, loops, size_px, width_mm, center=None, spline=False):
     """Pętle konturów jako druty szkicu na płaszczyźnie: obraz o szerokości width_mm, środek obrazu w początku płaszczyzny
     (albo w punkcie `center` = (U, V) płaszczyzny)."""
     w, h = size_px
@@ -359,7 +390,10 @@ def contour_wires(plane, loops, size_px, width_mm, center=None):
     for loop in loops:
         pts = [((x - w / 2.0) * s + cu, (h / 2.0 - y) * s + cv) for x, y in loop]
         try:
-            wires.append(kernel.polyline(plane, pts, closed=True))
+            if spline and len(pts) >= 6:
+                wires.append(kernel.spline_loop(plane, pts))      # gładka krzywa zamknięta przez punkty
+            else:
+                wires.append(kernel.polyline(plane, pts, closed=True))
         except CadError:
             continue
     return wires

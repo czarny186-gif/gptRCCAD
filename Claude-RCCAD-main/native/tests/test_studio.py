@@ -6652,6 +6652,17 @@ class StudioTests(unittest.TestCase):
             w.import_image(path);settle()
         sk=[x for x in w.document.bodies[n:]];self.assertTrue(all(x.kind=='sketch' for x in sk));self.assertGreaterEqual(len(sk),4)    # obrys i wnętrze prostokąta i koła
         self.assertTrue(all(x.shape.IsClosed() for x in sk));box=k.bounds(k.compound([x.shape for x in sk]));self.assertAlmostEqual(box.xlen,(350-60+6)*.25,0)
+        # miękki obrys (Gładkość): krzywe BSPLINE zamiast łamanych, zamknięte, o tej samej wielkości i polu co łamana
+        w.document.undo();w.refresh();n=len(w.document.bodies)
+        with dlg(dict(settings,mode='contour',width=100.0,smooth=.7)):
+            w.import_image(path);settle()
+        soft=[x for x in w.document.bodies[n:] if x.kind=='sketch'];self.assertEqual(len(soft),len(sk))
+        self.assertTrue(all(x.shape.IsClosed() and all(e.geomType()=='BSPLINE' for e in x.shape.Edges()) for x in soft))
+        import cadquery as cq
+        a_soft=sorted(cq.Face.makeFromWires(x.shape).Area() for x in soft);a_poly=sorted(cq.Face.makeFromWires(x.shape).Area() for x in sk)
+        self.assertTrue(all(abs(a-b)/b<.06 for a,b in zip(a_soft,a_poly)),(a_soft,a_poly))
+        self.assertTrue(np.allclose(np.array(k.bounds(k.compound([x.shape for x in soft])).center.toTuple()),np.array(k.bounds(k.compound([x.shape for x in sk])).center.toTuple()),atol=.5))
+        w.document.undo();w.refresh()
         # przesuwanie i obracanie: obraz zaznacza się tylko w oknie Obiekty
         w.set_mode(None);w.objects_select(b.id,Qt.NoModifier);self.assertEqual(w.selected,[b.id])
         c0=np.array(b.meta['image']['center'])

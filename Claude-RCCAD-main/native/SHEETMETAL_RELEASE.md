@@ -1,3 +1,7 @@
+# RCCAD Desktop 0.5.98 — miękki obrys konturów obrazu
+
+- **Obrys konturów**: nowy suwak **Gładkość** w oknie obrazu (domyślnie 70%). Kontur jest wygładzany bez kurczenia (schodki po pikselach znikają, narożniki dostają łagodne zaokrąglenie), a szkic powstaje jako gładka krzywa zamknięta (spline) zamiast łamanej z ostrymi odcinkami. 0% = jak dotąd łamana. Pole i wielkość obrysu zostają praktycznie te same (różnica pola < 6% w teście). Uproszczenie ustala odstęp punktów, przez które przechodzi krzywa.
+
 # RCCAD Desktop 0.5.97 — Wklej obraz z Windows, Przesuń po wklejeniu
 
 - **Wklej obraz**: obraz skopiowany w Windows (zrzut ekranu, obraz z przeglądarki albo plik obrazu skopiowany w Eksploratorze) wklejasz na polu roboczym prawym przyciskiem → **Wklej** albo **Ctrl+V**. Otwiera się okno ustawień jak przy imporcie obrazu, potem wskazujesz płaszczyznę.

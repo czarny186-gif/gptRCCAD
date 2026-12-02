@@ -2528,6 +2528,26 @@ def polyline(plane, points, closed=False):
     return cq.Wire.assembleEdges(edges)
 
 
+def spline_loop(plane, points):
+    """Zamknięta gładka krzywa (okresowy spline) przez punkty (U, V) - miękki obrys zamiast łamanej."""
+    if not plane_ok(plane):
+        raise CadError("Nieznana płaszczyzna szkicu.")
+    pts = [(float(u), float(v)) for u, v in points]
+    clean = [pts[0]]
+    for p in pts[1:]:
+        if np.hypot(p[0] - clean[-1][0], p[1] - clean[-1][1]) > 1e-4:
+            clean.append(p)
+    if len(clean) > 3 and np.hypot(clean[0][0] - clean[-1][0], clean[0][1] - clean[-1][1]) <= 1e-4:
+        clean.pop()
+    if len(clean) < 4:
+        raise CadError("Za mało różnych punktów.")
+    try:
+        edge = cq.Edge.makeSpline([_vec(plane, p) for p in clean], periodic=True)
+        return cq.Wire.assembleEdges([edge])
+    except Exception as exc:
+        raise CadError("Nie udało się poprowadzić gładkiej krzywej przez punkty konturu.") from exc
+
+
 def arc3(plane, points):
     (a, b, c) = points[:3]
     d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
