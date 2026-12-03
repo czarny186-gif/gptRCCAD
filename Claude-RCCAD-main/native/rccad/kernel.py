@@ -30,13 +30,20 @@ def positive(value, label="Wymiar"):
 
 
 def _safe_mode():
-    """Tryb bezpieczny: bez wielowątkowości silnika geometrii (operacje i siatkowanie liczą na jednym wątku). Włącza go zmienna RCCAD_SAFE=1
-    albo pusty plik safe.txt w folderze %LOCALAPPDATA%\\RCCAD - do sprawdzenia, czy awarie pamięci pochodzą z równoległego liczenia."""
+    """Tryb bezpieczny: bez wielowątkowości silnika geometrii (operacje i siatkowanie liczą na jednym wątku). TYMCZASOWO włączony domyślnie
+    w Windows, dopóki szukamy przyczyny awarii pamięci (0xc0000374). Wyłącza go zmienna RCCAD_SAFE=0 albo pusty plik fast.txt w folderze
+    %LOCALAPPDATA%\\RCCAD; włącza (poza Windows) RCCAD_SAFE=1 albo plik safe.txt."""
     import os
-    if os.environ.get('RCCAD_SAFE') == '1':
+    env = os.environ.get('RCCAD_SAFE')
+    if env in ('0', '1'):
+        return env == '1'
+    local = os.environ.get('LOCALAPPDATA')
+    base = local or os.environ.get('XDG_CACHE_HOME') or ''
+    if base and os.path.exists(os.path.join(base, 'RCCAD', 'fast.txt')):
+        return False
+    if base and os.path.exists(os.path.join(base, 'RCCAD', 'safe.txt')):
         return True
-    base = os.environ.get('LOCALAPPDATA') or os.environ.get('XDG_CACHE_HOME') or ''
-    return bool(base) and os.path.exists(os.path.join(base, 'RCCAD', 'safe.txt'))
+    return bool(local)
 
 
 SAFE_MODE = _safe_mode()

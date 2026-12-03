@@ -1,6 +1,7 @@
-# RCCAD Desktop 0.5.99 — usunięcie szkicu nie kasuje bryły z niego
+# RCCAD Desktop 0.5.100 — usunięcie szkicu zostawia bryły; tryb bezpieczny
 
 - **Usuwanie szkicu z Obiektów**: znika sam szkic i jego własne kroki w historii, a bryły, siatki i inne obiekty utworzone z tego szkicu zostają (ich kroki w historii stają się zamrożonym wynikiem, już bez powiązania ze szkicem). Wcześniej usunięcie szkicu usuwało też wyciągniętą z niego bryłę.
+- **Tryb bezpieczny domyślnie włączony w Windows (tymczasowo)**: silnik liczy na jednym wątku, żeby sprawdzić, czy awarie pamięci (0xc0000374) pochodzą z równoległego liczenia. Operacje logiczne na dużych bryłach mogą być wolniejsze. Pełną prędkość przywraca pusty plik `fast.txt` w `%LOCALAPPDATA%\RCCAD` (albo zmienna `RCCAD_SAFE=0`). Gdy znajdziemy przyczynę, opcja zostanie usunięta.
 
 # RCCAD Desktop 0.5.98 — miękki obrys konturów obrazu
 
