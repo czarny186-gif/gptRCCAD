@@ -110,9 +110,10 @@ class CoilTools:
         self._coil_timer.setSingleShot(True)
         self._coil_timer.setInterval(150)
         self._coil_timer.timeout.connect(self._coil_preview)
-        for w in (self.coil_diameter, self.coil_turns, self.coil_turns2, self.coil_pitch, self.coil_size, self.coil_size2, self.coil_u, self.coil_v,
-                  self.coil_w, self.coil_angle):
-            w.valueChanged.connect(lambda *_: self._coil_changed())
+        for name, w in (('diameter', self.coil_diameter), ('turns', self.coil_turns), ('turns2', self.coil_turns2), ('pitch', self.coil_pitch),
+                        ('size', self.coil_size), ('size2', self.coil_size2), ('u', self.coil_u), ('v', self.coil_v), ('w', self.coil_w),
+                        ('angle', self.coil_angle)):
+            w.valueChanged.connect(lambda *_, n=name: self._coil_changed(field=n))
         for w in (self.coil_kind, self.coil_dir, self.coil_shape):
             w.currentIndexChanged.connect(lambda *_: self._coil_changed())
         self.coil_hand.currentIndexChanged.connect(lambda *_: self._coil_changed())
@@ -138,6 +139,8 @@ class CoilTools:
         self.override = {}
         self.view.set_preview_mesh(None)
         self.view.set_hover_mesh(None)
+        self.view.set_handles([])
+        self._coil_drag = None
         self.view._highlight_plane(None)
         self._hover_one_key = None
 
@@ -242,7 +245,18 @@ class CoilTools:
         self.refresh()
         self._coil_changed()
 
-    def _coil_changed(self, op=False):
+    def _coil_clamp(self, field=None):
+        """Wartości poza granicami zatrzymują się na najmniejszej / największej dozwolonej (bez błędów): edytowane pole wraca do granicy."""
+        fitted = coil.fit(self.coil_params(), (field,) if field else ())
+        for name, widget in (('diameter', self.coil_diameter), ('turns', self.coil_turns), ('turns2', self.coil_turns2), ('pitch', self.coil_pitch),
+                             ('size', self.coil_size), ('size2', self.coil_size2)):
+            if abs(float(widget.value()) - fitted[name]) > 1e-9:
+                widget.blockSignals(True)
+                widget.setValue(fitted[name])
+                widget.blockSignals(False)
+
+    def _coil_changed(self, op=False, field=None):
+        self._coil_clamp(field)
         grooves = self.coil_kind.currentData() == 'grooves'
         two = self.coil_dir.currentData() == 'two'
         shape = self.coil_shape.currentData()
@@ -272,6 +286,7 @@ class CoilTools:
             self.coil_reverse.setChecked(self.coil_op.currentData() == 'cut' and self.coil_src == 'face')
             self.coil_reverse.blockSignals(False)
         self._coil_timer.start()
+        self._coil_place_handles()
 
     def _coil_sync_steps_only(self):
         need = self._coil_needs_body()
@@ -298,7 +313,7 @@ class CoilTools:
             return None
         f = self.coil_frame
         return dict(type='coil', op=op, body=body.id if op != 'new' else None, frame=[list(map(float, f.origin)), list(map(float, f.xdir)), list(map(float, f.normal))],
-                    params=self.coil_params())
+                    params=coil.fit(self.coil_params()))
 
     def _coil_preview(self):
         if self.mode != 'coil':
@@ -324,12 +339,8 @@ class CoilTools:
             if self.mode != 'coil' or getattr(self, '_coil_sig', None) != sig:
                 return
             if error or value is None:
-                self.override = {}
-                self._coil_new_preview = False
-                self.view.set_preview_mesh(None)
-                self.refresh()
-                self.coil_status.setText(str(error) if error else '')
-                return
+                self.coil_status.setText('Dla tych wymiarów nie udało się policzyć zwoju - zostaje ostatni poprawny podgląd. Zmień wymiar.' if error else '')
+                return                              # zwój nie znika: zostaje ostatni poprawny podgląd
             shape, mesh = value
             if body is None:
                 self.override = {}
@@ -342,7 +353,7 @@ class CoilTools:
             self.view.set_preview_mesh(None)
             self.override = {body.id: replace(body, shape=shape, mesh=mesh if mesh is not None else kernel.display_mesh(shape))}
             self.refresh()
-            self.coil_status.setText('Podgląd wyniku. Zastosuj / Enter zapisuje.')
+            self.coil_status.setText(coil.note(base, recipe['op'], shape) or 'Podgląd wyniku. Zastosuj / Enter zapisuje.')
 
         self.run_preview('coil', compute, show)
 
@@ -352,11 +363,6 @@ class CoilTools:
         recipe = self.coil_recipe()
         if recipe is None:
             self.toast('Wskaż bryłę i położenie zwoju (płaszczyznę albo ścianę).')
-            return
-        try:
-            coil.check({**coil.DEFAULTS, **recipe['params']})
-        except kernel.CadError as exc:
-            self.toast(str(exc), 6000)
             return
         self._coil_timer.stop()
         recipe['out'] = uuid.uuid4().hex
@@ -374,3 +380,56 @@ class CoilTools:
             self.selected = [recipe['body'] or recipe['out']]
 
         self.run_operation(label, build, apply, after=lambda: self.set_mode(None))
+
+    # ------------------------------------------------------------------ strzałki na polu roboczym
+    def _coil_place_handles(self):
+        """Strzałki ustawiane myszką w czasie rzeczywistym: średnica, obroty (liczba rowków), skok i wielkość przekroju."""
+        if getattr(self, '_coil_drag', None) is not None or self.mode != 'coil':
+            return
+        if self.coil_frame is None:
+            self.view.set_handles([])
+            return
+        p = coil.fit(self.coil_params())
+        f = self.coil_frame
+        origin, X, Y, Z = coil.local_frame((f.origin, f.xdir, f.normal), p)
+        R, size = p['diameter'] / 2, p['size']
+        z_low, z_high = coil.z_range(p)
+        z0 = z_low
+        side = -1.0 if p['hand'] == 'left' and p['kind'] == 'helix' else 1.0
+        length = max(8.0, p['diameter'] * .35)
+        at = lambda a, b, c: origin + X * a + Y * b + Z * c
+        orange, green, blue = (.94, .6, .13, 1), (.18, .65, .43, 1), (.2, .5, .9, 1)
+        top = z_high + (size / 2 if p['kind'] == 'grooves' else 0.0)
+        handles = [
+            dict(id='coil:turns', start=at(0, 0, top), tip=at(0, 0, top + length), dir=Z, label='Liczba rowków' if p['kind'] == 'grooves' else 'Obroty', min_px=40, color=orange),
+            dict(id='coil:diam', start=at(-(R + size / 2), 0, z0), tip=at(-(R + size / 2) - length * .8, 0, z0), dir=-X, label='Średnica', min_px=36, color=blue),
+            dict(id='coil:size', start=at(R + size / 2, 0, z0), tip=at(R + size / 2 + length * .6, 0, z0), dir=X, label='Wielkość', min_px=30, color=green)]
+        if p['kind'] == 'helix':
+            handles.append(dict(id='coil:pitch', start=at(0, side * (R + size / 2), z0 + p['pitch'] / 4), tip=at(0, side * (R + size / 2), z0 + p['pitch'] / 4 + length * .7), dir=Z,
+                                label='Skok', min_px=34, color=(.6, .35, .85, 1)))
+        else:
+            handles.append(dict(id='coil:pitch', start=at(0, R + size / 2, z0 + p['pitch']), tip=at(0, R + size / 2, z0 + p['pitch'] + length * .7), dir=Z,
+                                label='Rozstaw', min_px=34, color=(.6, .35, .85, 1)))
+        self.view.set_handles(handles)
+
+    def coil_handle_dragged(self, hid, delta):
+        drag = getattr(self, '_coil_drag', None)
+        if drag is None or drag['id'] != hid:
+            drag = self._coil_drag = dict(id=hid, p=coil.fit(self.coil_params()))
+        p, d = drag['p'], float(delta)
+        if hid == 'coil:diam':
+            self.coil_diameter.setValue(round(p['diameter'] + 2 * d, 2))
+        elif hid == 'coil:size':
+            self.coil_size.setValue(round(p['size'] + 2 * d, 2))
+        elif hid == 'coil:pitch':
+            self.coil_pitch.setValue(round(p['pitch'] + (4 * d if p['kind'] == 'helix' else d), 2))
+        elif hid == 'coil:turns':
+            gain = 2 if p['dir'] == 'sym' else 1
+            if p['kind'] == 'grooves':
+                self.coil_turns.setValue(round(p['turns'] + gain * d / max(p['pitch'], 1e-6)))
+            else:
+                self.coil_turns.setValue(round(p['turns'] + gain * d / max(p['pitch'], 1e-6), 2))
+
+    def coil_handle_released(self, hid):
+        self._coil_drag = None
+        self._coil_place_handles()

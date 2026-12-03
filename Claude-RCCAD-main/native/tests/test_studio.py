@@ -160,7 +160,7 @@ class StudioTests(unittest.TestCase):
 
     def test_surface_tool_buttons_are_distinct_and_next_to_new_sketch(self):
         w=self.w;w.set_tab('Szkic');w._layout_overlays()
-        keys=('sketch','wrapsketch','wrapcorner','matchsize','sfillet','smirror','sjoin','sdim','sfit','salign','surface','offplane')       # 0.5.43: zaokrąglenie narożników za Wyrównaj rozmiar; 0.5.44: lustro, połącz, wymiar; 0.5.46: dopasowanie, wyrównanie szkicu
+        keys=('sketch','wrapsketch','wrapcorner','matchsize','sfillet','smirror','sjoin','sdim','sfit','salign','offplane','surface')       # 0.5.43: zaokrąglenie narożników za Wyrównaj rozmiar; 0.5.44: lustro, połącz, wymiar; 0.5.46: dopasowanie, wyrównanie szkicu
         self.assertEqual([b for b in keys],[b for b in w._tab_tools('Szkic')])
         self.assertEqual(len({w.tools[key].icon().cacheKey() for key in keys}),12)
         self.assertEqual([w.tools[key].x() for key in keys],sorted(w.tools[key].x() for key in keys))
@@ -6574,9 +6574,24 @@ class StudioTests(unittest.TestCase):
         vp=pin.shape.Volume();w.apply_coil();self.wait();self.wait()
         got=w.document.get(pin.id);self.assertLess(got.shape.Volume(),vp-100)
         self.assertEqual(w.document.infos()[0][-1]['op']['params']['kind'],'grooves')
-        # kolizja skoku z przekrojem: czytelny komunikat
-        with self.assertRaises(k.CadError):
-            coil_mod=__import__('rccad.coil',fromlist=['x']);coil_mod.build_tool(((0,0,0),(1,0,0),(0,0,1)),dict(size=5,pitch=4))
+        # granice zamiast błędów: za duży przekrój / za mały skok / za mała średnica zatrzymują się na granicy, zwój nie znika
+        coil_mod=__import__('rccad.coil',fromlist=['x'])
+        fit=coil_mod.fit(dict(size=5,pitch=4,diameter=20),('size',));self.assertLess(fit['size'],4);self.assertGreater(fit['size'],3.8)
+        fit=coil_mod.fit(dict(size=2,pitch=1,diameter=20),('pitch',));self.assertGreater(fit['pitch'],2)
+        fit=coil_mod.fit(dict(size=2,pitch=4,diameter=1),('diameter',));self.assertGreater(fit['diameter'],2)
+        tool=coil_mod.build_tool(((0,0,0),(1,0,0),(0,0,1)),dict(size=5,pitch=4));self.assertGreater(tool.Volume(),0)
+        w.set_mode(None);self.wait()
+        w.tools['coil'].click();w.coil_body=pin.id;w._coil_sync()
+        x,y=w.view.project_one(np.array([110.0,0,15.0]));w.pick_coil(x,y)
+        hs={h['id'] for h in w.view.handles};self.assertTrue({'coil:turns','coil:diam','coil:size','coil:pitch'}<=hs)
+        w.coil_size.setValue(2);w.coil_pitch.setValue(4)
+        w.coil_handle_dragged('coil:size',100.0);self.assertLess(w.coil_size.value(),w.coil_pitch.value());self.assertLessEqual(w.coil_size.value(),w.coil_diameter.value())
+        w.coil_handle_released('coil:size')
+        w.coil_handle_dragged('coil:pitch',-100.0);self.assertGreater(w.coil_pitch.value(),w.coil_size.value())
+        w.coil_handle_released('coil:pitch')
+        t0=w.coil_turns.value();w.coil_handle_dragged('coil:turns',8.0);self.assertGreater(w.coil_turns.value(),t0);w.coil_handle_released('coil:turns')
+        d0=w.coil_diameter.value();w.coil_handle_dragged('coil:diam',3.0);self.assertGreater(w.coil_diameter.value(),d0);w.coil_handle_released('coil:diam')
+        w.set_mode(None)
 
     def test_offset_plane_tool_chain_sketch_save_and_no_pick_blocking(self):
         import cadquery as cq, tempfile, os
@@ -6604,6 +6619,21 @@ class StudioTests(unittest.TestCase):
         x,y=w.view.project_one(np.array([0,0,35.0]))
         w.view.pick_refplanes=False
         hit=w.view.pick_face(x,y);self.assertTrue(hit is None or w.document.get(hit[0]).kind!='plane')
+        # strzałki na polu roboczym: odległość i rozmiar
+        w.tools['offplane'].click();w.view.fit_all()
+        x,y=w.view.project_one(np.array([5,5,20.0]));w.pick_offplane(x,y)
+        self.assertTrue({'opl:dist','opl:size'}<=({h['id'] for h in w.view.handles}))
+        w.opl_dist.setValue(10);w.opl_handle_dragged('opl:dist',7.0);self.assertAlmostEqual(w.opl_dist.value(),17.0,2);w.opl_handle_released('opl:dist')
+        s0=w.opl_size.value();w.opl_handle_dragged('opl:size',5.0);self.assertAlmostEqual(w.opl_size.value(),s0+10,1);w.opl_handle_released('opl:size')
+        # powierzchnia zakrzywiona: płaszczyzna styczna w klikniętym punkcie
+        w.set_mode(None);w.document.commit([*w.document.bodies,Body('Wałek',cq.Workplane('XY').circle(10).extrude(30).translate((100,0,0)).val(),'solid').prepared()]);w.refresh();self.wait()
+        w.tools['offplane'].click();w.view.fit_all()
+        x,y=w.view.project_one(np.array([110.0,0,15.0]));w.pick_offplane(x,y)
+        self.assertEqual(w.opl_src['kind'],'face');np.testing.assert_allclose(abs(w.opl_frame.normal[0]),1,atol=.15)
+        np.testing.assert_allclose(w.opl_frame.origin[0],110,atol=.5)
+        w.opl_dist.setValue(5);w.apply_offplane();self.wait();self.wait()
+        tp=[b for b in w.document.bodies if b.kind=='plane'][-1];np.testing.assert_allclose(abs(k.frame_of(tp.plane).origin[0]-110),5,atol=.5)
+        w.document.commit([b for b in w.document.bodies if b.id!=tp.id]);w.refresh();self.wait()
         # łańcuch: odsunięcie od płaszczyzny odniesienia
         w.tools['offplane'].click();w.view.pick_refplanes=True
         w.view.fit_all();x,y=w.view.project_one(np.array([0,0,35.0]))

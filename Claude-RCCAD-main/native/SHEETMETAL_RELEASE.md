@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.103 — strzałki w Zwoju i Płaszczyźnie odsuniętej, granice bez błędów
+
+- **Płaszczyzna odsunięta** stoi teraz w zakładce Szkic za Wyrównaniem szkicu, ma nową ikonę (dwie równoległe płaszczyzny i dwustronny wymiar odległości - nie myli się z ikoną nowej płaszczyzny). Po wskazaniu płaszczyzny na polu roboczym pojawiają się strzałki: pomarańczowa przesuwa płaszczyznę (odległość), zielona zmienia rozmiar wyświetlanego kwadratu; wartości w panelu idą za myszką. Odsunięcie działa też od powierzchni zakrzywionych (walec, stożek, kula, powierzchnie swobodne): płaszczyzna powstaje jako styczna w klikniętym punkcie, z normalną na zewnątrz bryły.
+- **Zwój**: strzałki do ustawiania parametrów myszką w czasie rzeczywistym - średnica (niebieska), obroty / liczba rowków (pomarańczowa na końcu osi), skok / rozstaw (fioletowa), wielkość przekroju (zielona); podgląd liczy się na bieżąco.
+- **Zwój - granice zamiast błędów**: wymiar, który przekroczy granicę, zatrzymuje się na najmniejszej albo największej dozwolonej wartości (skok nie mniejszy niż wysokość przekroju, średnica nie mniejsza niż przekrój, przekrój nie większy niż średnica i skok, obroty w zakresie, liczba rowków całkowita). Gdy jakiegoś wymiaru nie da się policzyć, zostaje ostatni poprawny podgląd (zwój nie znika z bryły). Zwój niedotykający bryły nie jest już błędem: w panelu pojawia się podpowiedź.
+
 # RCCAD Desktop 0.5.102 — diagnostyka zawieszeń i awarii
 
 - **activity.log zapisuje ciężkie operacje**: przed każdą operacją (wyciągnięcie, wycięcie, operacje logiczne itd.) i podglądem na żywo (najwyżej co 2 s) wpis „co liczymy | model (liczba brył wg rodzaju, trójkąty) | zaznaczone | pamięć programu w MB”, a po zakończeniu czas liczenia i wynik (ok / błąd). Po zawieszeniu i nagłym zamknięciu widać więc, jaka operacja się zaczęła i ile pamięci zajmował program. Koszt: jedna linijka na operację, bez przeliczania geometrii.

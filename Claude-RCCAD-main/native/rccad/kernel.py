@@ -540,6 +540,31 @@ def face_frame(origin, normal):
     return Frame(r(origin), r(x), r(n))
 
 
+def tangent_frame(face, point):
+    """Płaszczyzna styczna do ściany (walec, stożek, kula, powierzchnia swobodna) w punkcie najbliższym klikniętemu: (układ, punkt styku).
+    Normalna wskazuje na zewnątrz bryły (uwzględnia orientację ściany)."""
+    from OCP.BRep import BRep_Tool
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    from OCP.GeomLProp import GeomLProp_SLProps
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_REVERSED
+    surface = BRep_Tool.Surface_s(face.wrapped)
+    proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*map(float, point)), surface)
+    if proj.NbPoints() < 1:
+        raise CadError('Nie udało się ustalić płaszczyzny stycznej w tym punkcie.')
+    u, v = proj.LowerDistanceParameters()
+    props = GeomLProp_SLProps(surface, u, v, 1, 1e-6)
+    if not props.IsNormalDefined():
+        raise CadError('W tym punkcie nie da się ustalić normalnej powierzchni. Kliknij nieco obok.')
+    n = props.Normal()
+    normal = np.array([n.X(), n.Y(), n.Z()], float)
+    if face.wrapped.Orientation() == TopAbs_REVERSED:
+        normal = -normal
+    q = proj.NearestPoint()
+    touch = np.array([q.X(), q.Y(), q.Z()], float)
+    return face_frame(touch, normal), touch
+
+
 def uv_of(plane, point):
     f = frame_of(plane)
     d = np.array(point, float) - np.array(f.origin, float)

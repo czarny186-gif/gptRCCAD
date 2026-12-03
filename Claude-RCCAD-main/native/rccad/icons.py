@@ -317,15 +317,18 @@ def _draw_web(p, ink, acc, soft, pen):
 
 
 def _draw_offplane(p, ink, acc, soft, pen):
-    """PŁASZCZYZNA ODSUNIĘTA: dolna płaszczyzna (niebieska), nad nią odsunięta (pomarańczowa) i strzałka odległości."""
-    p.setBrush(soft); p.setPen(pen(ink, 2.2))
-    p.drawPolygon(QPolygonF([QPointF(6, 36), QPointF(30, 28), QPointF(43, 37), QPointF(19, 45)]))
-    p.setBrush(QColor(acc)); p.setPen(pen(acc, 2.0))
-    p.drawPolygon(QPolygonF([QPointF(6, 18), QPointF(30, 10), QPointF(43, 19), QPointF(19, 27)]))
-    p.setPen(pen(ink, 2.0)); p.setBrush(Qt.NoBrush)
-    p.drawLine(QPointF(24, 36), QPointF(24, 22))
+    """PŁASZCZYZNA ODSUNIĘTA: dwie równoległe płaszczyzny (dolna kreskowana, górna pomarańczowa) i dwustronny wymiar odległości po prawej."""
+    p.setBrush(soft)
+    dash = pen(ink, 2.0); dash.setStyle(Qt.DashLine); p.setPen(dash)
+    p.drawPolygon(QPolygonF([QPointF(4, 38), QPointF(24, 31), QPointF(36, 38), QPointF(16, 45)]))
+    p.setBrush(Qt.NoBrush); p.setPen(pen(acc, 3.0))
+    p.drawPolygon(QPolygonF([QPointF(4, 14), QPointF(24, 7), QPointF(36, 14), QPointF(16, 21)]))
+    p.setPen(pen(ink, 1.6))
+    p.drawLine(QPointF(36, 14), QPointF(46, 14)); p.drawLine(QPointF(36, 38), QPointF(46, 38))
+    p.setPen(pen(ink, 2.0)); p.drawLine(QPointF(43, 17), QPointF(43, 35))
     p.setBrush(QColor(ink)); p.setPen(Qt.NoPen)
-    p.drawPolygon(QPolygonF([QPointF(24, 20), QPointF(20.5, 26), QPointF(27.5, 26)]))
+    p.drawPolygon(QPolygonF([QPointF(43, 14.5), QPointF(40, 20), QPointF(46, 20)]))
+    p.drawPolygon(QPolygonF([QPointF(43, 37.5), QPointF(40, 32), QPointF(46, 32)]))
 
 
 def _draw_coil(p, ink, acc, soft, pen):

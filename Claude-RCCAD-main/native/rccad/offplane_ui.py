@@ -23,7 +23,8 @@ class OffsetPlaneTools:
     def _build_offplane_panel(self):
         from .studio import _label, _spin
         self.opl_panel, lay = self._panel(300, 'Płaszczyzna odsunięta', 'x_offplane', 'Płaszczyzna → odległość', plain=True, scroll=True)
-        info = _label('Nowa płaszczyzna odniesienia równoległa do wskazanej płaszczyzny albo płaskiej ściany, odsunięta o zadaną odległość. '
+        info = _label('Nowa płaszczyzna odniesienia równoległa do wskazanej płaszczyzny, ściany albo płaszczyzny stycznej do zakrzywionej powierzchni '
+                      '(w klikniętym punkcie), odsunięta o zadaną odległość. Odległość i rozmiar ustawisz też strzałkami na polu roboczym. '
                       'Można na niej szkicować i odsuwać kolejne.', 'help')
         info.setWordWrap(True)
         lay.addWidget(info)
@@ -66,6 +67,8 @@ class OffsetPlaneTools:
         self.view.pick_refplanes = False
         self.view.set_preview_mesh(None)
         self.view.set_hover_mesh(None)
+        self.view.set_handles([])
+        self._opl_drag = None
         self.view._highlight_plane(None)
         self._hover_one_key = None
         self._hover_key = None
@@ -80,12 +83,15 @@ class OffsetPlaneTools:
             return dict(kind='plane', id=body.id), kernel.frame_of(body.plane), body.name, size
         if body is not None and body.kind == 'solid':
             face, normal = self.view.face_at(body, hit, curved=True)
-            if not kernel.is_planar_face(face):
-                raise kernel.CadError('Ta ściana nie jest płaska. Wskaż płaską ścianę, płaszczyznę albo płaszczyznę odniesienia.')
-            frame = kernel.face_frame(face.Center().toTuple(), normal)
             bb = face.BoundingBox()
             size = max(10.0, round(max(bb.xlen, bb.ylen, bb.zlen) * 1.2, 1))
-            return dict(kind='face', frame=[list(map(float, frame.origin)), list(map(float, frame.xdir)), list(map(float, frame.normal))]), frame, f'ściana: {body.name}', size
+            if kernel.is_planar_face(face):
+                frame = kernel.face_frame(face.Center().toTuple(), normal)
+                what = f'ściana: {body.name}'
+            else:
+                frame, _ = kernel.tangent_frame(face, hit[2])        # powierzchnia zakrzywiona: płaszczyzna styczna w klikniętym punkcie
+                what = f'płaszczyzna styczna: {body.name}'
+            return dict(kind='face', frame=[list(map(float, frame.origin)), list(map(float, frame.xdir)), list(map(float, frame.normal))]), frame, what, size
         name = self.view.plane_at(x, y)
         if name is not None:
             return dict(kind='std', name=name), kernel.frame_of(name), f'płaszczyzna {name}', DEFAULT_SIZE
@@ -101,6 +107,7 @@ class OffsetPlaneTools:
             self.toast('Kliknij płaszczyznę, płaską ścianę bryły albo istniejącą płaszczyznę odniesienia.')
             return
         self.opl_src, self.opl_frame, self.opl_label, size = found
+        self._opl_drag = None
         self.opl_size.blockSignals(True)
         self.opl_size.setValue(size)
         self.opl_size.blockSignals(False)
@@ -141,6 +148,7 @@ class OffsetPlaneTools:
         if self.mode != 'offplane':
             return
         recipe = self.offplane_recipe()
+        self._opl_place_handles()
         if recipe is None:
             self.view.set_preview_mesh(None)
             self.opl_status.setText('Wskaż płaszczyznę albo ścianę i podaj odległość różną od zera.' if self.opl_src is None else 'Odległość musi być różna od zera.')
@@ -178,3 +186,34 @@ class OffsetPlaneTools:
                     self.enter_sketch(made.plane)
 
         self.run_operation('Płaszczyzna odsunięta', build, apply, after=after)
+
+    # ------------------------------------------------------------------ strzałki na polu roboczym
+    def _opl_place_handles(self):
+        """Strzałki: odległość (wzdłuż normalnej od środka nowej płaszczyzny) i rozmiar (na prawej krawędzi kwadratu)."""
+        if self.opl_frame is None or getattr(self, '_opl_drag', None) is not None:
+            return
+        f = self.opl_frame
+        n = np.asarray(f.normal, float)
+        n = n / np.linalg.norm(n)
+        x = np.asarray(f.xdir, float)
+        d = float(self.opl_dist.value())
+        size = float(self.opl_size.value())
+        centre = np.asarray(f.origin, float) + n * d
+        length = max(12.0, size * .25)
+        edge = centre + x * size / 2
+        self.view.set_handles([
+            dict(id='opl:dist', start=centre, tip=centre + n * length, dir=n, label='Odległość', min_px=44, color=(.94, .6, .13, 1)),
+            dict(id='opl:size', start=edge, tip=edge + x * length * .8, dir=x, label='Rozmiar', min_px=36, color=(.18, .65, .43, 1))])
+
+    def opl_handle_dragged(self, hid, delta):
+        drag = getattr(self, '_opl_drag', None)
+        if drag is None or drag['id'] != hid:
+            drag = self._opl_drag = dict(id=hid, dist=float(self.opl_dist.value()), size=float(self.opl_size.value()))
+        if hid == 'opl:dist':
+            self.opl_dist.setValue(round(drag['dist'] + float(delta), 2))
+        elif hid == 'opl:size':
+            self.opl_size.setValue(max(1.0, round(drag['size'] + 2 * float(delta), 1)))
+
+    def opl_handle_released(self, hid):
+        self._opl_drag = None
+        self._opl_place_handles()

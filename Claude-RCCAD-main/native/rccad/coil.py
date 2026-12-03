@@ -29,6 +29,49 @@ def extent_of(shape, size, size2):
     return float(size) if shape == 'round' else float(size if shape == 'square' else size2)
 
 
+EPS = 1.02             # zapas: przekrój nie dotyka osi ani sąsiedniego zwoju
+MIN_SIZE = .01
+MAX_SIZE = 100000.0
+
+
+def _clip(value, low, high):
+    return max(low, min(high, value))
+
+
+def fit(p, changed=()):
+    """Parametry doprowadzone do poprawnych granic - bez błędów: edytowany parametr zatrzymuje się na najmniejszej / największej dozwolonej
+    wartości (skok nie mniejszy niż wysokość przekroju, średnica nie mniejsza niż przekrój, wielkość nie większa niż średnica i skok),
+    a pozostałe konflikty (np. po zmianie kształtu) usuwa zmniejszenie przekroju. changed - nazwy właśnie zmienianych parametrów."""
+    p = {**DEFAULTS, **p}
+    grooves = p['kind'] == 'grooves'
+    for key in ('diameter', 'pitch', 'size', 'size2'):
+        p[key] = _clip(float(p[key]), MIN_SIZE, MAX_SIZE)
+    if grooves:
+        p['turns'] = float(_clip(round(float(p['turns'])), 1, MAX_GROOVES))
+        p['turns2'] = float(_clip(round(float(p['turns2'])), 0, MAX_GROOVES))
+    else:
+        p['turns'] = _clip(float(p['turns']), .05, MAX_TURNS)
+        p['turns2'] = _clip(float(p['turns2']), 0.0, MAX_TURNS)
+    axial = p['shape'] in ('round', 'square')
+
+    def extent():
+        return extent_of(p['shape'], p['size'], p['size2'])
+
+    for name in changed:
+        if name == 'pitch':
+            p['pitch'] = min(MAX_SIZE, max(p['pitch'], extent() * EPS))
+        elif name == 'diameter':
+            p['diameter'] = min(MAX_SIZE, max(p['diameter'], p['size'] * EPS))
+        elif name == 'size':
+            p['size'] = max(MIN_SIZE, min(p['size'], p['diameter'] / EPS, p['pitch'] / EPS if axial else MAX_SIZE))
+        elif name == 'size2' and not axial:
+            p['size2'] = max(MIN_SIZE, min(p['size2'], p['pitch'] / EPS))
+    p['size'] = max(MIN_SIZE, min(p['size'], p['diameter'] / EPS, p['pitch'] / EPS if axial else MAX_SIZE))
+    if not axial:
+        p['size2'] = max(MIN_SIZE, min(p['size2'], p['pitch'] / EPS))
+    return p
+
+
 def check(p):
     """Poprawność parametrów - ten sam komunikat w panelu i przy zapisie kroku."""
     if p['diameter'] <= 0 or p['size'] <= 0 or p['pitch'] <= 0:
@@ -90,9 +133,40 @@ def _ring_solids(p):
     return [ring.moved(cq.Location(cq.Vector(0, 0, z))) for z in zs]
 
 
+def local_frame(frame, p):
+    """Układ zwoju w świecie (origin, X, Y, Z) - z odwróceniem osi, obrotem początku i przesunięciami: punkt lokalny (a, b, c) = origin + X a + Y b + Z c."""
+    origin, xdir, normal = (np.asarray(v, float) for v in frame)
+    if p.get('reverse'):
+        normal = -normal
+    normal = normal / np.linalg.norm(normal)
+    xdir = xdir - normal * float(xdir @ normal)
+    xdir = xdir / np.linalg.norm(xdir)
+    ydir = np.cross(normal, xdir)
+    origin = origin + xdir * float(p['u']) + ydir * float(p['v']) + normal * float(p['w'])
+    a = math.radians(float(p['angle']))
+    x = xdir * math.cos(a) + ydir * math.sin(a)
+    y = -xdir * math.sin(a) + ydir * math.cos(a)
+    return origin, x, y, normal
+
+
+def z_range(p):
+    """(z dolne, z górne) osi zwoju w układzie lokalnym: koniec helisy albo skrajne pierścienie."""
+    p = fit(p)
+    n1, n2 = p['turns'], (p['turns2'] if p['dir'] == 'two' else 0.0)
+    if p['kind'] == 'grooves':
+        n1, n2 = int(round(n1)), int(round(n2))
+        if p['dir'] == 'sym':
+            half = (n1 - 1) / 2 * p['pitch']
+            return -half, half
+        return -n2 * p['pitch'], (n1 - 1) * p['pitch']
+    if p['dir'] == 'sym':
+        return -n1 * p['pitch'] / 2, n1 * p['pitch'] / 2
+    return -n2 * p['pitch'], n1 * p['pitch']
+
+
 def build_tool(frame, p):
     """Bryła zwoju (albo zestaw pierścieni) w układzie świata. frame = (origin, xdir, normal) - oś zwoju to normalna."""
-    p = {**DEFAULTS, **p}
+    p = fit(p)
     check(p)
     origin, xdir, normal = (np.asarray(v, float) for v in frame)
     if p.get('reverse'):
@@ -140,17 +214,22 @@ def _bool(op, base, solids):
 
 
 def build_result(base, op, frame, p):
-    """Kształt po operacji: base - bryła docelowa (None dla Nowa). Dla Nowa zwraca sam zwój."""
+    """Kształt po operacji: base - bryła docelowa (None dla Nowa). Dla Nowa zwraca sam zwój. Zwój poza bryłą nie jest błędem (wynik bez zmian / osobny element) - uwagę podaje note()."""
     tool = build_tool(frame, p)
     if op == 'new' or base is None:
         return tool
     solids = list(tool.Solids())
-    before = len(base.Solids())
     if op not in ('join', 'cut', 'intersect'):
         raise CadError('Nieznana operacja.')
-    result = _bool(op, base, solids)
-    if op == 'join' and len(result.Solids()) > before:
-        raise CadError('Zwój nie dotyka bryły, więc nie ma z czym się połączyć. Przesuń go albo zwiększ średnicę.')
+    return _bool(op, base, solids)
+
+
+def note(base, op, result):
+    """Podpowiedź, gdy zwój nie działa na bryłę (zamiast błędu): tekst albo None."""
+    if base is None or op in ('new', 'intersect'):
+        return None
     if op == 'cut' and abs(float(result.Volume()) - float(base.Volume())) < 1e-6:
-        raise CadError('Zwój nie przecina bryły - nic by nie wycięto. Przesuń go w głąb bryły.')
-    return result
+        return 'Zwój nie przecina bryły - nic nie zostanie wycięte. Przesuń go w głąb bryły.'
+    if op == 'join' and len(result.Solids()) > len(base.Solids()):
+        return 'Zwój nie dotyka bryły - powstanie osobny element. Przesuń go albo zwiększ średnicę.'
+    return None

@@ -233,7 +233,7 @@ def _label(text, name='label'):
 
 
 # zakładki paska narzędzi: nazwa -> narzędzia w kolejności (nowe funkcje dopisujemy do pasującej zakładki)
-TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface', 'offplane'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft', 'coil'], 'Edycja': ['fillet', 'chamfer', 'shell', 'web', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
+TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'offplane', 'surface'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft', 'coil'], 'Edycja': ['fillet', 'chamfer', 'shell', 'web', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
         'Sklejka': ['ply', 'ply_wall', 'ply_between', 'ply_joints', 'ply_cut', 'ply_unfold', 'ply_fold'], 'Przekładnie': ['gear', 'gearpair', 'gearsim'], 'Obudowy': ['enclosure', 'enchole', 'encvent', 'encrib', 'encext', 'encpart', 'encpanel', 'enccable', 'encopt', 'encfit', 'enccheck'],
         'Wzory': ['mirror', 'pattern', 'vent', 'tex'], 'Pomiary': ['mdist', 'mangle', 'mrad', 'mprops'], 'Rysunek': ['drawing', 'autodrawing', 'sheetdrawing', 'plydrawing', 'importdrawing'],
         'Biblioteka': ['libimport', 'libimage', 'libobj', 'libsketch']}
@@ -10355,6 +10355,12 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
         if str(hid).startswith('ext:') and self.mode == 'encext':
             self.encext_handle_dragged(hid, delta)       # Generator obudów: przesuwanie / obrót mocowania
             return
+        if str(hid).startswith('opl:') and self.mode == 'offplane':
+            self.opl_handle_dragged(hid, delta)          # Płaszczyzna odsunięta: strzałki odległości i rozmiaru
+            return
+        if str(hid).startswith('coil:') and self.mode == 'coil':
+            self.coil_handle_dragged(hid, delta)         # Zwój: strzałki średnicy, obrotów, skoku i wielkości
+            return
         if str(hid).startswith('vent:') and self.mode == 'vent':
             self.vent_handle_dragged(hid, delta)         # Wentylacja: przesuwanie / obrót / wielkość / rozstaw / głębokość
             return
@@ -10442,6 +10448,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
             self.encrib_handle_released(hid);return
         if str(hid).startswith('ext:') and self.mode == 'encext':
             self.encext_handle_released(hid);return
+        if str(hid).startswith('opl:') and self.mode == 'offplane':
+            self.opl_handle_released(hid);return
+        if str(hid).startswith('coil:') and self.mode == 'coil':
+            self.coil_handle_released(hid);return
         if str(hid).startswith('vent:') and self.mode == 'vent':
             self.vent_handle_released(hid);return
         self._hv = None
