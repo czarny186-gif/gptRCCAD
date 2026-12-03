@@ -160,9 +160,9 @@ class StudioTests(unittest.TestCase):
 
     def test_surface_tool_buttons_are_distinct_and_next_to_new_sketch(self):
         w=self.w;w.set_tab('Szkic');w._layout_overlays()
-        keys=('sketch','wrapsketch','wrapcorner','matchsize','sfillet','smirror','sjoin','sdim','sfit','salign','surface')       # 0.5.43: zaokrąglenie narożników za Wyrównaj rozmiar; 0.5.44: lustro, połącz, wymiar; 0.5.46: dopasowanie, wyrównanie szkicu
+        keys=('sketch','wrapsketch','wrapcorner','matchsize','sfillet','smirror','sjoin','sdim','sfit','salign','surface','offplane')       # 0.5.43: zaokrąglenie narożników za Wyrównaj rozmiar; 0.5.44: lustro, połącz, wymiar; 0.5.46: dopasowanie, wyrównanie szkicu
         self.assertEqual([b for b in keys],[b for b in w._tab_tools('Szkic')])
-        self.assertEqual(len({w.tools[key].icon().cacheKey() for key in keys}),11)
+        self.assertEqual(len({w.tools[key].icon().cacheKey() for key in keys}),12)
         self.assertEqual([w.tools[key].x() for key in keys],sorted(w.tools[key].x() for key in keys))
 
     def test_surface_hover_shows_point_and_corner_hover_shows_edge(self):
@@ -7133,7 +7133,7 @@ class StudioTests(unittest.TestCase):
         cl=dims.make('XY',dims.ref(sk,(0,0,0)),dims.ref(sk,(5,0,0)),None,False,[sk])
         w.document.commit([sk,step,stl,svg,dxf,solid,cl]);w.refresh()
         self.assertEqual([category(x) for x in (sk,cl,step,stl,svg,dxf,solid)],['sketch','cline','step','mesh','svg','dxf','solid'])
-        self.assertEqual([g[1] for g in GROUPS],['Szkice','Linie konstrukcyjne','Teksty','Bryły','STEP','STL','SVG','DXF','Obrazy','Obudowy'])
+        self.assertEqual([g[1] for g in GROUPS],['Szkice','Linie konstrukcyjne','Teksty','Bryły','STEP','STL','SVG','DXF','Obrazy','Płaszczyzny','Obudowy'])
         for _ in range(3):self.app.processEvents()
         labels=[l.text() for l in w.objects.findChildren(QLabel) if l.objectName()=='group' and l.isVisibleTo(w.objects)]
         for title in ('SZKICE','LINIE KONSTRUKCYJNE','BRYŁY','STEP','STL','SVG','DXF'):
