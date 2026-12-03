@@ -1,3 +1,9 @@
+# RCCAD Desktop 0.5.104 — nowe sterowanie myszą: prawy obraca, lewy zaznacza obszar
+
+- **Prawy przycisk** (przytrzymany i przesuwany) obraca widok kamery w różnych płaszczyznach - przejął zadanie lewego. **Kółko** bez zmian: przytrzymane i przesuwane przesuwa widok w płaszczyźnie ekranu (Shift + lewy też przesuwa).
+- **Lewy przycisk** przytrzymany i przesuwany rysuje obszar zaznaczenia jak w Fusion 360: od lewej do prawej (niebieska ramka, okno) zaznacza obiekty w całości wewnątrz, od prawej do lewej (zielona przerywana, przecięcie) także te, których obszar tylko dotyka. Zaznaczone obiekty zachowują się jak po pojedynczym kliknięciu (obiekt z grupy zaznacza grupę; Ctrl dodaje do zaznaczenia; pusty obszar czyści zaznaczenie). Zwykłe kliknięcie działa jak dotąd.
+- Ograniczenia: obszar działa tylko w zwykłym zaznaczaniu (nie w narzędziach, szkicu, wyborze płaszczyzny i krawędzi); zasłonięcie przez inne obiekty nie jest brane pod uwagę (zaznaczają się też obiekty schowane za innymi); ukryte, zablokowane i płaszczyzny odsunięte są pomijane. Przyciski Obracaj / Przesuwaj na pasku nadal pozwalają nawigować lewym przyciskiem.
+
 # RCCAD Desktop 0.5.103 — strzałki w Zwoju i Płaszczyźnie odsuniętej, granice bez błędów
 
 - **Płaszczyzna odsunięta** stoi teraz w zakładce Szkic za Wyrównaniem szkicu, ma nową ikonę (dwie równoległe płaszczyzny i dwustronny wymiar odległości - nie myli się z ikoną nowej płaszczyzny). Po wskazaniu płaszczyzny na polu roboczym pojawiają się strzałki: pomarańczowa przesuwa płaszczyznę (odległość), zielona zmienia rozmiar wyświetlanego kwadratu; wartości w panelu idą za myszką. Odsunięcie działa też od powierzchni zakrzywionych (walec, stożek, kula, powierzchnie swobodne): płaszczyzna powstaje jako styczna w klikniętym punkcie, z normalną na zewnątrz bryły.

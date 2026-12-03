@@ -133,6 +133,7 @@ class MainWindow(QMainWindow):
         self._sidebar()
         self.view.edgeClicked.connect(self.edge_clicked)
         self.view.bodyClicked.connect(self.body_clicked)
+        self.view.boxSelected.connect(self.box_selected)
         self.view.selectionCleared.connect(self.clear_selection)
         self.view.planeClicked.connect(self.plane_picked)
         self.view.sketchDrawn.connect(self.sketch_drawn)
@@ -625,6 +626,14 @@ class MainWindow(QMainWindow):
         if self.busy:return
         if additive:self.selected=self.selected+[identifier] if identifier not in self.selected else [i for i in self.selected if i!=identifier]
         else:self.selected=[identifier]
+        self.edges={};self.refresh()
+
+    def box_selected(self, identifiers, additive):
+        """Obszar zaznaczenia (przeciąganie lewym przyciskiem): zaznaczone bryły zachowują się jak po zwykłym kliknięciu."""
+        if self.busy:return
+        ids=[i for i in identifiers if self.document.get(i) is not None]
+        if additive:self.selected=self.selected+[i for i in ids if i not in self.selected]
+        else:self.selected=ids
         self.edges={};self.refresh()
 
     def edge_clicked(self, identifier, index, additive, chain=False):

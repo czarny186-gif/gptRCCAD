@@ -6655,6 +6655,46 @@ class StudioTests(unittest.TestCase):
         again=hist.run_recipe(w.document.states()[-2][0],w.document.infos()[0][-1]['op'])
         self.assertTrue(any(b.kind=='plane' and abs(k.frame_of(b.plane).origin[2]-30)<1e-6 for b in again))
 
+    def test_left_drag_selects_area_right_drag_orbits_middle_pans(self):
+        import cadquery as cq
+        from PySide6.QtCore import QPoint, QPointF, Qt as QtC
+        from PySide6.QtTest import QTest
+        w=self.w
+        a=Body('A',cq.Workplane('XY').box(20,20,20).val(),'solid').prepared()
+        b=Body('B',cq.Workplane('XY').box(20,20,20).translate((100,0,0)).val(),'solid').prepared()
+        w.document.commit([a,b]);w.refresh();self.wait();w.set_mode(None);w.selected=[]
+        v=w.view;v.fit_all();v.resize(900,700)
+        pa=v.project_one(np.array([0,0,0.0]));pb=v.project_one(np.array([100,0,0.0]))
+        # okno (od lewej do prawej): tylko bryła w całości w obszarze
+        r=(pa[0]-80,pa[1]-80,pa[0]+80,pa[1]+80)
+        self.assertEqual(v.bodies_in_rect(*r),[a.id])
+        self.assertEqual(v.bodies_in_rect(r[2],r[1],r[0],r[3]),[a.id])
+        # obszar tylko dotykający brył: okno nic nie łapie, przecięcie (od prawej do lewej) łapie
+        mid=((pa[0]+pb[0])/2,pa[1]);box=(pa[0]+5,pa[1]-4,mid[0],pa[1]+4)
+        self.assertEqual(v.bodies_in_rect(*box),[]);self.assertIn(a.id,v.bodies_in_rect(box[2],box[1],box[0],box[3]))
+        # cały ekran: oba
+        self.assertEqual(sorted(v.bodies_in_rect(0,0,900,700)),sorted([a.id,b.id]))
+        # prawdziwe zdarzenia: lewy przycisk rysuje obszar i zaznacza, prawy obraca, środkowy przesuwa
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QApplication
+        def move(x,y,buttons):
+            pt=QPointF(float(x),float(y));QApplication.sendEvent(v,QMouseEvent(QEvent.MouseMove,pt,v.mapToGlobal(pt),QtC.NoButton,buttons,QtC.NoModifier))
+        cam0=(float(v.opts['azimuth']),float(v.opts['elevation']))
+        QTest.mousePress(v,QtC.LeftButton,QtC.NoModifier,QPoint(int(r[0]),int(r[1])))
+        move(r[2],r[3],QtC.LeftButton);self.assertIsNotNone(v._band)
+        QTest.mouseRelease(v,QtC.LeftButton,QtC.NoModifier,QPoint(int(r[2]),int(r[3])))
+        self.assertEqual(w.selected,[a.id]);self.assertEqual((float(v.opts['azimuth']),float(v.opts['elevation'])),cam0)   # lewy nie obraca
+        # kliknięcie bez przeciągania nadal zaznacza jedną bryłę
+        w.selected=[];self.wait()
+        QTest.mouseClick(v,QtC.LeftButton,QtC.NoModifier,QPoint(int(pa[0]),int(pa[1])));self.assertEqual(w.selected,[a.id])
+        # pusty obszar czyści zaznaczenie
+        QTest.mousePress(v,QtC.LeftButton,QtC.NoModifier,QPoint(5,5));move(30,30,QtC.LeftButton);QTest.mouseRelease(v,QtC.LeftButton,QtC.NoModifier,QPoint(30,30))
+        self.assertEqual(w.selected,[])
+        # prawy przycisk obraca widok
+        QTest.mousePress(v,QtC.RightButton,QtC.NoModifier,QPoint(400,300));move(460,330,QtC.RightButton);QTest.mouseRelease(v,QtC.RightButton,QtC.NoModifier,QPoint(460,330))
+        self.assertNotEqual((float(v.opts['azimuth']),float(v.opts['elevation'])),cam0)
+
     def test_deleting_sketch_keeps_solid_extruded_from_it(self):
         w=self.w
         sketch=Body('Szkic XY',k.sketch('rectangle','XY',20,20),'sketch','XY').prepared()

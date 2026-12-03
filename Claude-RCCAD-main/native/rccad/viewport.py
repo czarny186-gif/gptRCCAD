@@ -231,6 +231,13 @@ class Overlay2D(QWidget):
                         p.drawText(QRectF(xy[0] - 20, xy[1] + 4, 40, 14), Qt.AlignHCenter | Qt.AlignTop, text)
                     else:
                         p.drawText(QRectF(xy[0] - 46, xy[1] - 7, 40, 14), Qt.AlignRight | Qt.AlignVCenter, text)
+            if v._band is not None:
+                x0, y0, x1, y1 = v._band
+                window = x1 >= x0           # od lewej do prawej: obiekty w całości w obszarze; od prawej do lewej: dotknięte obszarem (jak w Fusion 360)
+                col = QColor('#2f87e8') if window else QColor('#2eaa5c')
+                p.setPen(QPen(col, 1.5, Qt.SolidLine if window else Qt.DashLine))
+                p.setBrush(QColor(col.red(), col.green(), col.blue(), 40))
+                p.drawRect(QRectF(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0)))
             self._draw_dims(p, v)
             order = {'plane': 0, 'ring': 1, 'axis': 2, 'arrow': 3}
             for h in sorted(v.all_handles(), key=lambda h: order.get(h.get('kind', 'arrow'), 3)):
@@ -759,6 +766,7 @@ class CadView(gl.GLViewWidget):
     viewHover = Signal(float, float)
     viewDoubleClicked = Signal(float, float)
     bodyClicked = Signal(str, bool)
+    boxSelected = Signal(list, bool)     # identyfikatory brył z obszaru zaznaczenia (przeciąganie lewym przyciskiem), czy dodawać do zaznaczenia
     selectionCleared = Signal()
     contextRequested = Signal(float, float)
     handleDragged = Signal(str, float)   # id uchwytu, przesunięcie wzdłuż jego osi (mm)
@@ -845,6 +853,9 @@ class CadView(gl.GLViewWidget):
         self.selected_edges = {}
         self.edge_mode = False
         self.mouse_mode = "select"
+        self.band_select = True        # Studio wyłącza w narzędziach (ustawia set_mode)
+        self._band_start = None        # początek obszaru zaznaczenia (lewy przycisk w trybie zaznaczania)
+        self._band = None              # (x0, y0, x1, y1) trwającego obszaru
         self.multi_select = False
         self._drag_position = None
         self._press = None
@@ -2671,6 +2682,98 @@ class CadView(gl.GLViewWidget):
                 return True
         return False
 
+    def _band_allowed(self):
+        """Lewy przycisk rysuje obszar zaznaczenia tylko w zwykłym trybie zaznaczania (nie w narzędziach, szkicu, wyborze płaszczyzny ani krawędzi)."""
+        return (self.mouse_mode == 'select' and self.band_select and not self.sketch_plane and not self.plane_pick
+                and not self.edge_mode and not self.free_drag and not getattr(self, 'section_picking', False))
+
+    def bodies_in_rect(self, x0, y0, x1, y1):
+        """Identyfikatory brył w obszarze zaznaczenia. Od lewej do prawej (okno): bryła w całości wewnątrz; od prawej do lewej (przecięcie):
+        bryła dotknięta obszarem, jak w Fusion 360. Ukryte i zablokowane bryły są pomijane; zasłonięcie przez inne bryły nie ma znaczenia."""
+        window = x1 >= x0
+        left, right, top, bottom = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+        out = []
+        for body in self.bodies:
+            if not body.visible or body.id in self.locked or body.mesh is None or body.kind in ('plane', 'encl'):
+                continue
+            mesh = body.mesh
+            moved = self._moved(body.id)
+            xform = (lambda a: self._apply_m(moved, a)) if moved is not None else (lambda a: a)
+            hit = False
+            if body.kind in ('sketch', 'cline'):
+                segments = []
+                for a in (np.asarray(v, float) for v in mesh.edges.values() if len(v) > 1):
+                    xy, _, w = self.project_points(xform(a))
+                    segments.append((xy, np.isfinite(xy).all(axis=1) & (w > 0)))
+                pts = [xy[ok] for xy, ok in segments if ok.any()]
+                if not pts:
+                    continue
+                pts = np.concatenate(pts)
+                if window:
+                    hit = bool(all(ok.all() for _, ok in segments) and (pts[:, 0] >= left).all() and (pts[:, 0] <= right).all()
+                               and (pts[:, 1] >= top).all() and (pts[:, 1] <= bottom).all())
+                else:
+                    for xy, ok in segments:
+                        good = ok[:-1] & ok[1:]
+                        if good.any() and self._segments_hit_rect(xy[:-1][good], xy[1:][good], left, right, top, bottom).any():
+                            hit = True
+                            break
+            else:
+                if len(mesh.vertices) == 0:
+                    continue
+                xy, _, w = self.project_points(xform(np.asarray(mesh.vertices, float)))
+                ok = np.isfinite(xy).all(axis=1) & (w > 0)
+                if not ok.any():
+                    continue
+                if window:
+                    v = xy[ok]
+                    hit = bool(ok.all() and (v[:, 0] >= left).all() and (v[:, 0] <= right).all() and (v[:, 1] >= top).all() and (v[:, 1] <= bottom).all())
+                else:
+                    tri = np.asarray(mesh.triangles)
+                    if len(tri) == 0:
+                        continue
+                    good = ok[tri].all(axis=1)
+                    if not good.any():
+                        continue
+                    t = xy[tri[good]]
+                    inside = (t[..., 0] >= left) & (t[..., 0] <= right) & (t[..., 1] >= top) & (t[..., 1] <= bottom)
+                    hit = bool(inside.any())
+                    if not hit:
+                        a, b = np.concatenate([t[:, 0], t[:, 1], t[:, 2]]), np.concatenate([t[:, 1], t[:, 2], t[:, 0]])
+                        hit = bool(self._segments_hit_rect(a, b, left, right, top, bottom).any())
+                    if not hit:
+                        hit = bool(self._rect_inside_triangles(t, (left + right) / 2, (top + bottom) / 2))
+            if hit:
+                out.append(body.id)
+        return out
+
+    @staticmethod
+    def _segments_hit_rect(a, b, left, right, top, bottom):
+        """Które odcinki (a -> b, ekran) przecinają prostokąt (Liang-Barsky, wektorowo)."""
+        d = b - a
+        t0, t1 = np.zeros(len(a)), np.ones(len(a))
+        alive = np.ones(len(a), bool)
+        for p_, q_ in ((-d[:, 0], a[:, 0] - left), (d[:, 0], right - a[:, 0]), (-d[:, 1], a[:, 1] - top), (d[:, 1], bottom - a[:, 1])):
+            parallel = np.abs(p_) < 1e-12
+            alive &= ~(parallel & (q_ < 0))
+            with np.errstate(divide='ignore', invalid='ignore'):
+                r = np.where(parallel, 0.0, q_ / np.where(parallel, 1.0, p_))
+            enter, leave = (~parallel) & (p_ < 0), (~parallel) & (p_ > 0)
+            t0 = np.where(enter, np.maximum(t0, r), t0)
+            t1 = np.where(leave, np.minimum(t1, r), t1)
+        return alive & (t0 <= t1)
+
+    @staticmethod
+    def _rect_inside_triangles(t, px, py):
+        """Czy punkt (środek obszaru) leży wewnątrz któregoś trójkąta - obszar całkiem wewnątrz dużej ściany."""
+        a, b, c = t[:, 0], t[:, 1], t[:, 2]
+        d1 = (px - b[:, 0]) * (a[:, 1] - b[:, 1]) - (a[:, 0] - b[:, 0]) * (py - b[:, 1])
+        d2 = (px - c[:, 0]) * (b[:, 1] - c[:, 1]) - (b[:, 0] - c[:, 0]) * (py - c[:, 1])
+        d3 = (px - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (py - a[:, 1])
+        neg = (d1 < 0) | (d2 < 0) | (d3 < 0)
+        pos = (d1 > 0) | (d2 > 0) | (d3 > 0)
+        return (~(neg & pos)).any()
+
     def wheelEvent(self, event):
         pt = event.position().toPoint() if hasattr(event, 'position') else event.pos()
         for w in self.children():
@@ -2709,11 +2812,28 @@ class CadView(gl.GLViewWidget):
                     self.sketchInfo.emit(f"Promień {math.hypot(du, dv):.2f} mm")
             event.accept()
             return
-        if buttons & Qt.MiddleButton or (self._press and (buttons & Qt.RightButton or (buttons & Qt.LeftButton and event.modifiers() & Qt.ShiftModifier))):
+        if self._band_start is not None and buttons & Qt.LeftButton:
+            x0, y0 = self._band_start
+            if self._band is not None or math.hypot(pos.x() - x0, pos.y() - y0) > 4:
+                self._band = (x0, y0, pos.x(), pos.y())
+                self.overlay.update()
+            event.accept()
+            return
+        if buttons & Qt.MiddleButton or (self._press and buttons & Qt.LeftButton and event.modifiers() & Qt.ShiftModifier):
             # przesuwanie w płaszczyźnie ekranu: na boki i w górę / w dół w każdym widoku (także patrząc prosto na płaszczyznę)
             delta = pos - (self._drag_position or pos)
             self._drag_position = pos
             self.pan(delta.x(), delta.y(), 0, relative='view')
+            event.accept()
+            return
+        if self._press and buttons & Qt.RightButton:
+            # prawy przycisk przejął zadanie lewego: obraca widok (w trybie Przesuń - przesuwa)
+            delta = pos - (self._drag_position or pos)
+            self._drag_position = pos
+            if self.mouse_mode == 'pan':
+                self.pan(delta.x(), delta.y(), 0, relative='view')
+            else:
+                self.orbit(-delta.x(), delta.y())
             event.accept()
             return
         if self._press and self._press[2] == Qt.LeftButton and self.mouse_mode in ('orbit', 'pan'):
@@ -2835,7 +2955,11 @@ class CadView(gl.GLViewWidget):
                 event.accept()
                 return
         if event.button() == Qt.RightButton or (event.button() == Qt.LeftButton and event.modifiers() & Qt.ShiftModifier):
-            event.accept()  # przesuwanie widoku obsługujemy sami (prawy przycisk lub Shift + przeciąganie)
+            event.accept()  # obracanie (prawy przycisk) i przesuwanie (Shift + lewy) obsługujemy sami
+            return
+        if event.button() == Qt.LeftButton and self._band_allowed():
+            self._band_start = (event.position().x(), event.position().y())
+            event.accept()
             return
         super().mousePressEvent(event)
 
@@ -2871,6 +2995,15 @@ class CadView(gl.GLViewWidget):
             self.right_hook('release', event.position().x(), event.position().y())
             event.accept()
             return
+        if self._band_start is not None:
+            band, self._band_start, self._band = self._band, None, None
+            self.overlay.update()
+            if band is not None:
+                self._press = None
+                ids = self.bodies_in_rect(*band)
+                self.boxSelected.emit(ids, bool(self.multi_select or event.modifiers() & Qt.ControlModifier))
+                event.accept()
+                return
         if self._handle_drag is not None:
             hid = self._handle_drag['id']
             self._handle_drag = None

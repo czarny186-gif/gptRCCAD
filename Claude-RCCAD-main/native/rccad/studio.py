@@ -348,6 +348,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
         self.view.sketchMoved.connect(self.sketch_moved)
         self.view.sketchClicked.connect(self.sketch_clicked)
         self.view.viewClicked.connect(self.view_clicked)
+        self.view.boxSelected.connect(self.box_selected)
         self.view.viewHover.connect(self.view_hover)
         self.view.viewDoubleClicked.connect(self.view_double_clicked)
         self._mod_face_mesh = None
@@ -2372,6 +2373,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
         if mode != 'extrude' and hasattr(self, '_ex_spec_timer'):
             self._extrude_spec_clear()            # wynik liczony z wyprzedzeniem przestaje być potrzebny
         self.mode = mode
+        self.view.band_select = mode is None          # obszar zaznaczenia (lewy przycisk) tylko w zwykłym zaznaczaniu
         self._timers['extrude'].setInterval(16)
         self.points = []
         self.tangent_lines = []
@@ -4577,6 +4579,19 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
             else:
                 self.selected = members          # obiekt z grupy zaznacza całą grupę
             self.refresh()
+
+    def box_selected(self, identifiers, additive):
+        """Obszar zaznaczenia (przeciąganie lewym przyciskiem): zaznaczone obiekty zachowują się jak po kliknięciu (obiekt z grupy zaznacza grupę)."""
+        if self.busy or self.mode is not None:
+            return
+        ids = []
+        for bid in identifiers:
+            for i in self._group_ids(bid):
+                if i not in ids and self.document.get(i) is not None:
+                    ids.append(i)
+        self.selected = ([*self.selected, *[i for i in ids if i not in self.selected]] if additive else ids)
+        self.edges = {}
+        self.refresh()
 
     def _group_ids(self, bid):
         """Obiekt razem z pozostałymi z jego grupy (np. szyk „jako jeden element”); bez grupy - sam obiekt."""
