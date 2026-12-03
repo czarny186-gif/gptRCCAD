@@ -11849,7 +11849,11 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             return False
         keep = [b for b in doc.bodies if b.id not in ids]
 
+        sketches = all((b := doc.get(i)) is not None and b.kind == 'sketch' for i in ids)
+
         def change(st, c, job):
+            if sketches:          # usunięcie szkicu nie usuwa tego, co z niego powstało (wyciągnięta bryła zostaje)
+                st = hist.bake_dependents(st, related, ids)
             result, failed = hist.purge_steps(st, related, c, job)
             return result, failed
 
@@ -11860,7 +11864,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
                 self.document.commit([b for b in self.document.bodies if b.id not in ids])
             self.selected = []
             self.refresh()
-            self.toast(f'Usunięto obiekt i {len(related)} powiązanych kroków historii.', 3500)
+            self.toast(f'Usunięto obiekt i {len(related)} powiązanych kroków historii.' + (' Obiekty utworzone z tego szkicu zostały.' if sketches else ''), 3500)
 
         self.history_restructure(change, then=finish)
         return True

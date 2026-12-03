@@ -6530,6 +6530,18 @@ class StudioTests(unittest.TestCase):
 
     # 0.5.92: osobne narzędzia Zaokrąglenie / Faza, wartość wpisana przed wyborem krawędzi zostaje, kilka zaokrągleń naraz bez Shift,
     # usunięcie obiektu usuwa z historii jego kroki
+    def test_deleting_sketch_keeps_solid_extruded_from_it(self):
+        w=self.w
+        sketch=Body('Szkic XY',k.sketch('rectangle','XY',20,20),'sketch','XY').prepared()
+        w.document.commit([sketch]);w.refresh()
+        w.set_mode('extrude');w._accept_profile(w._sketch_profile(sketch))
+        w.ex_value.setValue(10);self.preview();w.apply_extrude();self.wait()
+        solid=next(b for b in w.document.bodies if b.kind=='solid');vol=solid.shape.Volume()
+        w.set_mode(None);self.wait()
+        w.selected=[sketch.id];w.delete_selected();self.wait();self.wait()
+        self.assertFalse(any(b.kind=='sketch' for b in w.document.bodies))
+        kept=[b for b in w.document.bodies if b.kind=='solid']
+        self.assertEqual(len(kept),1);self.assertAlmostEqual(kept[0].shape.Volume(),vol,3)
     def test_fillet_chamfer_tools_kept_size_multiselect_and_purge_on_delete(self):
         w=self.w
         self.assertNotIn('mod',[k_ for t in __import__('rccad.studio',fromlist=['TABS']).TABS.values() for k_ in t])

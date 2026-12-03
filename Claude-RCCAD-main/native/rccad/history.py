@@ -5539,6 +5539,26 @@ def related_steps(states, ids):
     return out
 
 
+def bake_dependents(states, remove, ids):
+    """Kroki, które NIE są usuwane, ale czytają usuwane obiekty `ids` (np. wyciągnięcie ze szkicu, który ma zniknąć): tracą przepis
+    i zostają jako zwykła zmiana „przenieś wynik”, więc to, co powstało ze szkicu (bryła), zostaje po usunięciu szkicu z historii."""
+    remove, ids = set(remove), set(ids)
+    out = list(states)
+    for j in range(1, len(states)):
+        if j in remove:
+            continue
+        op = states[j][1].get('op')
+        if not op or op.get('type') not in RUNNERS:
+            continue
+        try:
+            read = reads(op, states[j - 1][0])
+        except Exception:
+            read = None
+        if read and read & ids:
+            out[j] = (states[j][0], {k: v for k, v in states[j][1].items() if k != 'op'})
+    return out
+
+
 def purge_steps(states, remove, constraints=(), job=None):
     """Wycina kroki `remove` z osi czasu i przelicza następne (niezależne kroki są przenoszone bez ponownych obliczeń)."""
     remove = set(remove)

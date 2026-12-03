@@ -1,3 +1,7 @@
+# RCCAD Desktop 0.5.99 — usunięcie szkicu nie kasuje bryły z niego
+
+- **Usuwanie szkicu z Obiektów**: znika sam szkic i jego własne kroki w historii, a bryły, siatki i inne obiekty utworzone z tego szkicu zostają (ich kroki w historii stają się zamrożonym wynikiem, już bez powiązania ze szkicem). Wcześniej usunięcie szkicu usuwało też wyciągniętą z niego bryłę.
+
 # RCCAD Desktop 0.5.98 — miękki obrys konturów obrazu
 
 - **Obrys konturów**: nowy suwak **Gładkość** w oknie obrazu (domyślnie 70%). Kontur jest wygładzany bez kurczenia (schodki po pikselach znikają, narożniki dostają łagodne zaokrąglenie), a szkic powstaje jako gładka krzywa zamknięta (spline) zamiast łamanej z ostrymi odcinkami. 0% = jak dotąd łamana. Pole i wielkość obrysu zostają praktycznie te same (różnica pola < 6% w teście). Uproszczenie ustala odstęp punktów, przez które przechodzi krzywa.
