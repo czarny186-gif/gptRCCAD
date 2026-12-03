@@ -1,3 +1,7 @@
+# RCCAD Desktop 0.5.102 — diagnostyka zawieszeń i awarii
+
+- **activity.log zapisuje ciężkie operacje**: przed każdą operacją (wyciągnięcie, wycięcie, operacje logiczne itd.) i podglądem na żywo (najwyżej co 2 s) wpis „co liczymy | model (liczba brył wg rodzaju, trójkąty) | zaznaczone | pamięć programu w MB”, a po zakończeniu czas liczenia i wynik (ok / błąd). Po zawieszeniu i nagłym zamknięciu widać więc, jaka operacja się zaczęła i ile pamięci zajmował program. Koszt: jedna linijka na operację, bez przeliczania geometrii.
+
 # RCCAD Desktop 0.5.101 — narzędzia ZWÓJ i PŁASZCZYZNA ODSUNIĘTA, szerszy widok domowy
 
 - **Nowe narzędzie PŁASZCZYZNA ODSUNIĘTA** (zakładka Szkic): nowa płaszczyzna odniesienia równoległa do wskazanej płaszczyzny (XY / XZ / YZ), płaskiej ściany bryły albo innej płaszczyzny odniesienia (łańcuch odsunięć), odsunięta o zadaną odległość (ujemna albo „Odwróć kierunek” - w drugą stronę). Pod kursorem podświetla się to, co zostanie wybrane; podgląd na żywo; opcja „Od razu zacznij szkic”. Płaszczyzna to obiekt na liście Obiekty → Płaszczyzny (półprzezroczysty kwadrat o ustawianym rozmiarze; ukrywanie, blokowanie, usuwanie), zapisuje się w projekcie, można na niej szkicować (narzędzie Szkic wybiera ją jak płaszczyznę XY), nie zasłania brył przy klikaniu i nie trafia do eksportu. Krok historii „Płaszczyzna odsunięta”: odsunięcie od innej płaszczyzny odniesienia podąża za nią przy przeliczaniu, a od ściany bryły zapamiętuje jej położenie z chwili tworzenia.

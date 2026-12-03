@@ -25,6 +25,7 @@ from .jobs import JobManager, Work as _Work, WorkSignals as _Signals
 from .spatial import BoundsTree
 
 from .document import Body, Document, source_of
+from . import activity
 from . import history as hist
 from . import workers
 from functools import partial
@@ -11362,6 +11363,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
         work = _Work(compute, label)
         self._work = work
         state = dict(cancelled=False, finished=False)
+        t_start = time.monotonic()
+        activity.operation('operacja', label, self.document.bodies, self.selected)
         if signals is not None:
             def show_progress(value):
                 if not state['finished']:
@@ -11391,7 +11394,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
 
         def done(value):
             if state['cancelled']:
+                activity.finished('operacja', label, t_start, True, 'anulowana')
                 return
+            activity.finished('operacja', label, t_start)
             monitor = self._performance_monitor
             if monitor is not None and monitor.isVisible():
                 monitor._geometry_time = work.elapsed_ms
@@ -11410,6 +11415,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
                 self._warm_timer.start()       # po zmianie modelu rozwinięcia blach przygotowują się w tle
 
         def failed(message):
+            activity.finished('operacja', label, t_start, False, str(message)[:200])
             if state['cancelled']:
                 return
             finish()
@@ -11477,8 +11483,19 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
         st['active'] = gen
         work = _Work(compute, f'Podgląd: {key}')
         st['work'] = work
-        work.signals.done.connect(lambda value, g=gen: self._pv_done(key, g, show, value, None))
-        work.signals.failed.connect(lambda message, g=gen: self._pv_done(key, g, show, None, message))
+        t_start = time.monotonic()
+        loud = t_start - st.get('logged_at', -10.0) > 2.0       # przy przeciąganiu podgląd liczy się co chwilę: zapis najwyżej co 2 s
+        if loud:
+            st['logged_at'] = t_start
+            activity.operation('podgląd', key, self.document.bodies, self.selected)
+
+        def finished(g, value, message):
+            if loud or message is not None or time.monotonic() - t_start > 1.0:
+                activity.finished('podgląd', key, t_start, message is None, str(message or '')[:200])
+            self._pv_done(key, g, show, value, message)
+
+        work.signals.done.connect(lambda value, g=gen: finished(g, value, None))
+        work.signals.failed.connect(lambda message, g=gen: finished(g, None, message))
         self.pool.start(work)
 
     def _pv_done(self, key, gen, show, value, error):
