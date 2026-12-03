@@ -747,6 +747,7 @@ class ImageLayer(gl.GLImageItem):
 
 
 class CadView(gl.GLViewWidget):
+    pick_refplanes = False          # True: płaszczyzny odniesienia (rodzaj 'plane') da się trafić myszą (wybór płaszczyzny do szkicu / odsunięcia)
     edgeClicked = Signal(str, int, bool, bool)  # bryła, krawędź, dodaj do zaznaczenia, cały łańcuch styczny
     planeClicked = Signal(str)
     sketchDrawn = Signal(str, str, float, float, float, float)
@@ -1343,10 +1344,12 @@ class CadView(gl.GLViewWidget):
             mesh = body.mesh
             picked = body.id in self.selected_bodies
             color = PICKED_FILL if picked and body.kind != 'sketch' else (self.tints.get(body.id) or self.solid_rgba(body))
+            if body.kind == 'plane':
+                color = (1.0, .6, .15, .30) if picked else (.30, .62, .95, .18)      # płaszczyzna odniesienia: półprzezroczysta, bez zasłaniania
             sel = frozenset(self.selected_edges.get(body.id, ()))
             # obraz bryły (wypełnienie w pamięci karty graficznej) zostaje, dopóki nie zmieni się siatka - zaznaczenie i kolory
             # zmieniają tylko kolor; od nowa budują się wyłącznie linie krawędzi (lekkie)
-            shown = (*color[:3], .30) if self.xray and body.kind != 'sketch' else tuple(color)
+            shown = (*color[:3], .30) if self.xray and body.kind not in ('sketch', 'plane') else tuple(color)
             draw_mesh = self._render_mesh(body)
             fill_key = (id(draw_mesh), body.kind, self.xray)
             line_key = (id(mesh), picked, sel, body.kind, self.xray)
@@ -1360,7 +1363,7 @@ class CadView(gl.GLViewWidget):
                     fill = None
                     if len(draw_mesh.triangles):
                         fill = OffsetMesh(meshdata=_meshdata(draw_mesh), smooth=True, color=shown, shader='rccad', drawEdges=False)
-                        fill.setGLOptions('translucent' if self.xray else 'opaque')
+                        fill.setGLOptions('translucent' if (self.xray or body.kind == 'plane') else 'opaque')
                         fill.section_body_id=body.id
                         self.addItem(fill)
                 elif fill is not None and old_parts.get('color') != shown:
@@ -1443,6 +1446,30 @@ class CadView(gl.GLViewWidget):
         center = (low + high) / 2
         self.opts['center'] = QVector3D(*map(float, center))
         self.setCameraPosition(distance=max(20, float(np.linalg.norm(high - low)) * 1.6))
+
+    def fit_home(self):
+        """Widok domowy: cała siatka robocza (i bryły, gdy są większe) w oknie, z zapasem, ale bez skrajnego oddalenia."""
+        pts = [np.array([[-self.grid_w / 2, -self.grid_h / 2, 0], [self.grid_w / 2, self.grid_h / 2, 0]], float)] if getattr(self, '_grid_on', True) else []
+        visible = [b for b in self.bodies if b.visible and b.mesh is not None and len(b.mesh.vertices)]
+        body_low = body_high = None
+        if visible:
+            body_low = np.min([b.mesh.vertices.min(axis=0) for b in visible], axis=0)
+            body_high = np.max([b.mesh.vertices.max(axis=0) for b in visible], axis=0)
+            pts.append(np.array([body_low, body_high], float))
+        if not pts:
+            return self.fit_all()
+        allp = np.concatenate(pts)
+        low, high = allp.min(axis=0), allp.max(axis=0)
+        if body_low is not None and getattr(self, "_grid_on", True):
+            # siatka dużo większa od brył nie może oddalać widoku w nieskończoność: najwyżej 3x rozmiar brył (min. 400 mm)
+            body_diag = float(np.linalg.norm(body_high - body_low))
+            cap = max(400.0, body_diag * 3)
+            if float(np.linalg.norm(high - low)) > cap:
+                low, high = np.minimum(body_low, -cap / 2 * np.ones(3)), np.maximum(body_high, cap / 2 * np.ones(3))
+        center = (low + high) / 2
+        radius = max(10.0, float(np.linalg.norm(high - low)) / 2)
+        self.opts['center'] = QVector3D(*map(float, center))
+        self.setCameraPosition(distance=radius / math.sin(math.radians(float(self.opts['fov']) / 2)) * 1.05)
 
     def set_grid_visible(self, on):
         """Siatka robocza włączana / wyłączana przyciskiem na dolnym pasku."""
@@ -2163,6 +2190,8 @@ class CadView(gl.GLViewWidget):
         for body in self._ray_bodies(origin,direction):
             if (not body.visible or body.id in self.locked) or not body.mesh or not len(body.mesh.triangles):
                 continue
+            if body.kind == 'plane' and not self.pick_refplanes:
+                continue            # płaszczyzny odniesienia (Płaszczyzna odsunięta) nie zasłaniają brył - klika się je tylko przy wyborze płaszczyzny
             cap=self._section_cap_hit(body,origin,direction)
             if cap is not None:blocked=cap if blocked is None else min(blocked,cap)
             data = _pick_data(body.mesh)
@@ -2574,6 +2603,8 @@ class CadView(gl.GLViewWidget):
         best = None
         for body in self._ray_bodies(origin,direction):
             if (not body.visible or body.id in self.locked) or not body.mesh or not len(body.mesh.triangles):
+                continue
+            if body.kind == 'plane' and not self.pick_refplanes:
                 continue
             hit = _ray_triangles(_pick_data(body.mesh), *self._local_ray(body.id, origin, direction),cut=self._local_section(body.id))
             cap=self._section_cap_hit(body,origin,direction)

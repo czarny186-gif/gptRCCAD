@@ -42,6 +42,8 @@ from .stepedit_ui import StepEditTools
 from .tilt_ui import TiltTools
 from .twist_ui import TwistTools
 from .web_ui import WebTools
+from .coil_ui import CoilTools
+from .offplane_ui import OffsetPlaneTools
 from .image_ui import ImageTools
 from . import imagebg
 from .sketchtools_ui import SketchTools, SKETCH_TOOLS
@@ -230,7 +232,7 @@ def _label(text, name='label'):
 
 
 # zakładki paska narzędzi: nazwa -> narzędzia w kolejności (nowe funkcje dopisujemy do pasującej zakładki)
-TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft'], 'Edycja': ['fillet', 'chamfer', 'shell', 'web', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
+TABS = {'Ulubione': ['toolbox'], 'Szkic': ['sketch', 'wrapsketch', 'wrapcorner', 'matchsize', 'sfillet', 'smirror', 'sjoin', 'sdim', 'sfit', 'salign', 'surface', 'offplane'], 'Bryła': ['extrude', 'revolve', 'sweep', 'loft', 'coil'], 'Edycja': ['fillet', 'chamfer', 'shell', 'web', 'tilt', 'twist', 'thread', 'bool', 'link', 'split', 'mate', 'align', 'color'], 'Blacha': ['sheet', 'flange', 'hem', 'tabwall', 'rules', 'unfold_sheet', 'fold_sheet', 'flat'],
         'Sklejka': ['ply', 'ply_wall', 'ply_between', 'ply_joints', 'ply_cut', 'ply_unfold', 'ply_fold'], 'Przekładnie': ['gear', 'gearpair', 'gearsim'], 'Obudowy': ['enclosure', 'enchole', 'encvent', 'encrib', 'encext', 'encpart', 'encpanel', 'enccable', 'encopt', 'encfit', 'enccheck'],
         'Wzory': ['mirror', 'pattern', 'vent', 'tex'], 'Pomiary': ['mdist', 'mangle', 'mrad', 'mprops'], 'Rysunek': ['drawing', 'autodrawing', 'sheetdrawing', 'plydrawing', 'importdrawing'],
         'Biblioteka': ['libimport', 'libimage', 'libobj', 'libsketch']}
@@ -245,7 +247,7 @@ MEASURE_MODES = ('mdist', 'mangle', 'mrad', 'mprops')
 DRAWING_MODES = ('drawing', 'autodrawing', 'sheetdrawing', 'plydrawing')
 
 
-class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, SketchTools, SketchPlace, EnclosureTools, EnclosureHoleTools, EnclosureVentTools, EnclosureRibTools, EnclosureExternalTools, EnclosurePartitionTools, EnclosurePanelTools, EnclosureCableTools, EnclosureOptimizeTools, EnclosureFitTools, VentTools, TextureTools, EnclosureCheckTools, EnclosureLibraryTools, GearTools, GearPairTools, GearSimTools, LinkTools, SectionTools, ScaleTools, ColorTools, MatchSizeTools, PlywoodTools, QMainWindow):
+class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, OffsetPlaneTools, ImageTools, SketchTools, SketchPlace, EnclosureTools, EnclosureHoleTools, EnclosureVentTools, EnclosureRibTools, EnclosureExternalTools, EnclosurePartitionTools, EnclosurePanelTools, EnclosureCableTools, EnclosureOptimizeTools, EnclosureFitTools, VentTools, TextureTools, EnclosureCheckTools, EnclosureLibraryTools, GearTools, GearPairTools, GearSimTools, LinkTools, SectionTools, ScaleTools, ColorTools, MatchSizeTools, PlywoodTools, QMainWindow):
     def __init__(self):
         super().__init__()
         self.document = Document()
@@ -534,6 +536,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
                  ('revolve', ui.style_icon('revolve', 38), 'Obrót — profil wokół osi'),
                  ('sweep', ui.style_icon('sweep', 38), 'Przeciągnięcie — profil wzdłuż ścieżki'),
                  ('loft', ui.style_icon('loft', 38), 'Wyciągnięcie złożone — bryła przez kilka profili'),
+                 ('coil', ui.style_icon('coil', 38), 'Zwój — spirala (sprężyna, gwint śrubowy) albo rowkowanie na bryle: średnica, obroty, skok, kierunek, kształt, położenie, operacja'),
                  ('mate', ui.style_icon('mate', 38), 'Dopasowanie — ściana jednej bryły przylega do ściany drugiej, środkami ścian'),
                  ('align', ui.style_icon('align', 38), 'Wyrównanie — ściana jednej bryły na tej samej wysokości co ściana drugiej'),
                  ('color', ui.style_icon('color', 38), 'Kolor — pokoloruj bryły i ustaw kolor domyślny nowych brył'),
@@ -551,6 +554,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
                  ('encrib', ui.style_icon('encrib', 38), 'Żebra wzmacniające — żebra na wskazanych powierzchniach obudowy (równoległe, krzyżowe, siatki, plaster miodu, promieniowe, narożne, przy słupkach, ze szkicu)'),
                  ('enchole', ui.style_icon('enchole', 38), 'Otwór na element — otwór w ściance obudowy dla złącza, przycisku albo wyświetlacza (rzut konturu, obrys albo profil z biblioteki)'),
                  ('surface', ui.style_icon('surface', 38), 'Inna powierzchnia — wskaż inną ścianę bryły albo płaszczyznę do rysowania'),
+                 ('offplane', ui.style_icon('offplane', 38), 'Płaszczyzna odsunięta — nowa płaszczyzna równoległa do płaszczyzny albo płaskiej ściany, o zadaną odległość; można na niej szkicować'),
                  ('wrapsketch', ui.style_icon('wrapsketch', 38), 'Szkic na powierzchni — walec i zaokrąglona ściana'),
                  ('wrapcorner', ui.style_icon('wrapcorner', 38), 'Szkic na narożniku — ostry albo wypukły lub wklęsły zaokrąglony'),
                  ('matchsize', ui.style_icon('matchsize', 38), 'Wyrównaj rozmiar — takie same kształty przyjmują wymiary wzorca'),
@@ -699,7 +703,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         self.home.setIconSize(QSize(24, 24))
         self.home.setFixedSize(36, 36)
         self.home.setToolTip('Widok domowy')
-        self.home.clicked.connect(lambda: (self.view.set_view('iso'), self.view.fit_all(), self._mark_view('iso')))
+        self.home.clicked.connect(lambda: (self.view.set_view('iso'), self.view.fit_home(), self._mark_view('iso')))
         ui.shadow(self.home, 12, 3, 28)
 
         # kostka orientacji (jak ViewCube w Fusion 360): obraca się z kamerą, ściana / narożnik = widok
@@ -2038,12 +2042,14 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         self._build_tilt_panel()
         self._build_twist_panel()
         self._build_web_panel()
+        self._build_coil_panel()
+        self._build_offplane_panel()
         self._build_gear_panel()
         self._build_gearpair_panel()
         self._build_gearsim_panel()
         self._build_link_panel()
         self._build_section()
-        self.panels = (*self.ply_panels(), self.scale_panel, self.color_panel, self.matchsize_panel, self.tilt_panel, self.twist_panel, self.web_panel, self.gear_panel, self.gearpair_panel, self.gearsim_panel, self.link_panel, *self.ms_panels.values(), *self.dr_panels.values(), self.ex_panel, self.ex_bar, self.rev_panel, self.sweep_panel, self.loft_panel, self.shell_panel, self.thread_panel, self.sheet_panel, self.flange_panel, self.hem_panel, self.rules_panel, self.bool_panel, self.mod_panel, self.sp_panel, self.mir_panel, self.pat_panel, self.text_panel, self.off_panel, self.sf_panel, *self.sketch_tool_panels(), *self.sketch_place_panels(), self.enc_panel, self.eh_panel, self.ev_panel, self.er_panel, self.ex_panel_w, self.ep_panel, self.pn_panel, self.cb_panel, self.op_panel, self.ft_panel, self.vn_panel, self.xt_panel, self.chk_panel, *self.mt_panels.values())
+        self.panels = (*self.ply_panels(), self.scale_panel, self.color_panel, self.matchsize_panel, self.tilt_panel, self.twist_panel, self.web_panel, self.coil_panel, self.opl_panel, self.gear_panel, self.gearpair_panel, self.gearsim_panel, self.link_panel, *self.ms_panels.values(), *self.dr_panels.values(), self.ex_panel, self.ex_bar, self.rev_panel, self.sweep_panel, self.loft_panel, self.shell_panel, self.thread_panel, self.sheet_panel, self.flange_panel, self.hem_panel, self.rules_panel, self.bool_panel, self.mod_panel, self.sp_panel, self.mir_panel, self.pat_panel, self.text_panel, self.off_panel, self.sf_panel, *self.sketch_tool_panels(), *self.sketch_place_panels(), self.enc_panel, self.eh_panel, self.ev_panel, self.er_panel, self.ex_panel_w, self.ep_panel, self.pn_panel, self.cb_panel, self.op_panel, self.ft_panel, self.vn_panel, self.xt_panel, self.chk_panel, *self.mt_panels.values())
         for p in self.panels:
             p.adjustSize()
 
@@ -2093,7 +2099,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         self.origin_label.move(W - 18 - self.origin_label.width(), H - 15 - self.origin_label.height())
         self.notice.adjustSize()
         self.notice.move(W - 18 - self.notice.width(), H - 22 - self.notice.height())
-        for p in (self.bool_panel, self.mod_panel, self.sp_panel, self.mir_panel, self.pat_panel, self.rev_panel, self.shell_panel, self.thread_panel, self.sheet_panel, self.flange_panel, self.hem_panel, self.rules_panel, self.sweep_panel, self.loft_panel, *self.ms_panels.values(), *self.mt_panels.values(), *self.sketch_place_panels(), self.enc_panel, self.eh_panel, self.ev_panel, self.er_panel, self.ex_panel_w, self.ep_panel, self.pn_panel, self.cb_panel, self.op_panel, self.ft_panel, self.vn_panel, self.xt_panel, self.chk_panel, *self.ply_panels(), self.scale_panel, self.color_panel, self.matchsize_panel, self.tilt_panel, self.twist_panel, self.gear_panel, self.gearpair_panel, self.gearsim_panel, self.link_panel):
+        for p in (self.bool_panel, self.mod_panel, self.sp_panel, self.mir_panel, self.pat_panel, self.rev_panel, self.shell_panel, self.thread_panel, self.sheet_panel, self.flange_panel, self.hem_panel, self.rules_panel, self.sweep_panel, self.loft_panel, self.coil_panel, self.opl_panel, *self.ms_panels.values(), *self.mt_panels.values(), *self.sketch_place_panels(), self.enc_panel, self.eh_panel, self.ev_panel, self.er_panel, self.ex_panel_w, self.ep_panel, self.pn_panel, self.cb_panel, self.op_panel, self.ft_panel, self.vn_panel, self.xt_panel, self.chk_panel, *self.ply_panels(), self.scale_panel, self.color_panel, self.matchsize_panel, self.tilt_panel, self.twist_panel, self.gear_panel, self.gearpair_panel, self.gearsim_panel, self.link_panel):
             self._fit_panel(p, 88 + TOOLS_TOP - 18)
             p.move(18, 88 + TOOLS_TOP - 18)
         self._fit_panel(self.text_panel, 88 + TOOLS_TOP - 18)
@@ -2160,7 +2166,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             return True
         if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.isActiveWindow() and not self.busy:
             action = {'extrude': self.apply_extrude, 'revolve': self.apply_revolve, 'shell': self.apply_shell, 'sweep': self.apply_sweep, 'loft': self.apply_loft, 'bool': self.apply_bool, 'mod': self.apply_mod, 'split': self.apply_split, 'mirror': self.apply_mirror, 'pattern': self.apply_pattern,
-                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'matchsize': self.apply_matchsize, 'sfit': self.apply_sfit, 'salign': self.apply_salign, 'enclosure': self.apply_enclosure, 'enchole': self.apply_enchole, 'encvent': self.apply_encvent, 'encrib': self.apply_encrib, 'encext': self.apply_encext, 'encpart': self.apply_encpart, 'encpanel': self.apply_encpanel, 'enccable': self.apply_enccable, 'encopt': self.apply_encopt, 'encfit': self.apply_encfit, 'vent': self.apply_vent, 'tex': self.apply_tex, 'enccheck': self.enccheck_run, 'tilt': self.apply_tilt, 'twist': self.apply_twist, 'web': self.apply_web, 'gear': self.apply_gear, 'gearpair': self.apply_gearpair, 'gearsim': self.toggle_gearsim, 'link': self.apply_link, 'drawing': self.apply_drawing, 'autodrawing': self.apply_drawing,
+                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'matchsize': self.apply_matchsize, 'sfit': self.apply_sfit, 'salign': self.apply_salign, 'enclosure': self.apply_enclosure, 'enchole': self.apply_enchole, 'encvent': self.apply_encvent, 'encrib': self.apply_encrib, 'encext': self.apply_encext, 'encpart': self.apply_encpart, 'encpanel': self.apply_encpanel, 'enccable': self.apply_enccable, 'encopt': self.apply_encopt, 'encfit': self.apply_encfit, 'vent': self.apply_vent, 'tex': self.apply_tex, 'enccheck': self.enccheck_run, 'tilt': self.apply_tilt, 'twist': self.apply_twist, 'web': self.apply_web, 'coil': self.apply_coil, 'offplane': self.apply_offplane, 'gear': self.apply_gear, 'gearpair': self.apply_gearpair, 'gearsim': self.toggle_gearsim, 'link': self.apply_link, 'drawing': self.apply_drawing, 'autodrawing': self.apply_drawing,
                       'ply': self.apply_ply_panel, 'ply_wall': self.apply_ply_wall, 'ply_between': self.apply_ply_between, 'ply_joints': self.apply_ply_joints}.get(self.mode)
             if action is None and self.mode == 'sketch' and self.tool == 'text' and self.txt and self.txt['stage'] == 'edit':
                 action = self.apply_text
@@ -2334,6 +2340,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             self._link_leave()
         if self.mode == 'web' and mode != 'web':
             self._web_leave()
+        if self.mode == 'coil' and mode != 'coil':
+            self._coil_leave()
+        if self.mode == 'offplane' and mode != 'offplane':
+            self._offplane_leave()
         if mode != 'plane':
             self._img_job = None                  # wskazywanie płaszczyzny dla obrazu przerwane (Esc, inne narzędzie)
         if self.mode == 'twist' and mode != 'twist':
@@ -2380,6 +2390,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         self.view.sketch_plane = None
         self.view.sketch_tool = None
         self.view.plane_pick = False
+        self.view.pick_refplanes = False
         self.view.edge_mode = False
         self.view.tints = {}
         if getattr(self, '_enc_hover', None) is not None or getattr(self, 'enc_items', None) or (getattr(self, 'enc', None) or {}).get('section') is not None:
@@ -2446,6 +2457,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         self.set_origin_text()
         if mode == 'plane':
             self.view.plane_pick = True
+            self.view.pick_refplanes = True
             self.view.show_planes(True)
             self.view.setCursor(Qt.PointingHandCursor)
             self.shape_bar.show()
@@ -2567,6 +2579,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             self._twist_enter()
         elif mode == 'web':
             self._web_enter()
+        elif mode == 'coil':
+            self._coil_enter()
+        elif mode == 'offplane':
+            self._offplane_enter()
         elif mode == 'gear':
             self._gear_enter()
         elif mode == 'gearpair':
@@ -2737,6 +2753,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
                     pass
         hit = self.view.pick_face(x, y)
         body = self.document.get(hit[0]) if hit else None
+        if body is not None and body.kind == 'plane' and not getattr(self, 'wrap_sketch', False):
+            self.support_target = None             # płaszczyzna odniesienia (Płaszczyzna odsunięta): szkic leży dokładnie na niej
+            return kernel.frame_of(body.plane), body.shape
         if body is not None and body.kind in ('solid', 'mesh'):
             self._surface_hover_point = hit[2]
             try:
@@ -4230,6 +4249,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
                 self.twist_hover(x, y)
             elif self.mode == 'web':
                 self.web_hover(x, y)
+            elif self.mode == 'coil':
+                self.coil_hover(x, y)
+            elif self.mode == 'offplane':
+                self.offplane_hover(x, y)
             elif self.mode in ('drawing', 'autodrawing') and self._hover_sketch(x, y) is not None:
                 pass                                   # rysunek: szkic pod kursorem też się podświetla (rysunek ze szkicu)
             elif self.mode in ('sheetpick', 'plyfoldpick', 'scale', 'color') or self.mode in DRAWING_MODES or (self.mode == 'rules' and self.rl_pick):
@@ -4513,6 +4536,10 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             self.pick_twist(x, y)
         elif self.mode == 'web':
             self.pick_web(x, y, shift)
+        elif self.mode == 'coil':
+            self.pick_coil(x, y, shift)
+        elif self.mode == 'offplane':
+            self.pick_offplane(x, y, shift)
         elif self.mode == 'gearsim':
             self.pick_gearsim(x, y)
         elif self.mode == 'link':
@@ -12470,7 +12497,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
         """Co trafia do eksportu: tylko obiekty widoczne na polu roboczym (bez ukrytych na liście obiektów i wygaszonych
         szkiców); gdy któreś z nich są zaznaczone - tylko zaznaczone."""
         hidden = self.shown_hidden()
-        visible = [b for b in self.document.bodies if b.id not in hidden and b.kind not in ('cline', 'encl', 'image')]     # linie wymiarów i definicje obudów nie są geometrią
+        visible = [b for b in self.document.bodies if b.id not in hidden and b.kind not in ('cline', 'encl', 'image', 'plane')]     # linie wymiarów i definicje obudów nie są geometrią
         chosen = [b for b in visible if b.id in self.selected]
         return chosen or visible
 
@@ -12649,7 +12676,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, ImageTools, S
             return
         if key in (Qt.Key_Return, Qt.Key_Enter):
             action = {'extrude': self.apply_extrude, 'revolve': self.apply_revolve, 'shell': self.apply_shell, 'sweep': self.apply_sweep, 'loft': self.apply_loft, 'bool': self.apply_bool, 'mod': self.apply_mod, 'split': self.apply_split, 'mirror': self.apply_mirror, 'pattern': self.apply_pattern,
-                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'twist': self.apply_twist, 'web': self.apply_web,
+                      'move': self.apply_transform, 'rotate': self.apply_transform, 'mate': self.apply_mate, 'align': self.apply_mate, 'scale': self.apply_scale, 'color': self.apply_color, 'twist': self.apply_twist, 'web': self.apply_web, 'coil': self.apply_coil, 'offplane': self.apply_offplane,
                       'ply': self.apply_ply_panel, 'ply_wall': self.apply_ply_wall, 'ply_between': self.apply_ply_between, 'ply_joints': self.apply_ply_joints}.get(self.mode)
             if action is None and self.mode == 'sketch' and self.tool == 'text' and self.txt and self.txt['stage'] == 'edit':
                 action = self.apply_text

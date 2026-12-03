@@ -919,9 +919,9 @@ class Document:
             raise CadError("Nieprawidłowa struktura projektu.")
         kind = item.get('kind', 'solid')
         plane = item.get('plane', 'XY')
-        if plane == 'CUSTOM' and kind in ('sketch', 'image'):
+        if plane == 'CUSTOM' and kind in ('sketch', 'image', 'plane'):
             plane = Frame.from_dict(item['frame'])
-        if kind not in ('solid', 'mesh', 'sketch', 'cline', 'encl', 'image') or not (isinstance(plane, Frame) or plane in ('XY', 'XZ', 'YZ')):
+        if kind not in ('solid', 'mesh', 'sketch', 'cline', 'encl', 'image', 'plane') or not (isinstance(plane, Frame) or plane in ('XY', 'XZ', 'YZ')):
             raise CadError("Nieprawidłowy typ obiektu lub płaszczyzna.")
         meta = item.get('meta')
         group = item.get('group', '')

@@ -20,7 +20,7 @@ import threading
 import weakref
 
 # klucz ikony kroku -> ikona paska narzędzi (icons.pixmap('t_' + nazwa)); wartości wspólne dla wszystkich kroków historii
-ICONS = {'start': 'history', 'web': 'web', 'sketch': 'sketch', 'extrude': 'extrude', 'cut': 'cut', 'intersect': 'bool', 'bool': 'bool', 'mod': 'mod', 'web': 'web',
+ICONS = {'start': 'history', 'web': 'web', 'sketch': 'sketch', 'extrude': 'extrude', 'cut': 'cut', 'intersect': 'bool', 'bool': 'bool', 'mod': 'mod', 'web': 'web', 'coil': 'coil', 'offplane': 'offplane',
          'mirror': 'mirror', 'split': 'split', 'pattern': 'pattern', 'move': 'move', 'rotate': 'rotate', 'trash': 'trash', 'file': 'file', 'text': 'text', 'revolve': 'revolve', 'shell': 'shell', 'sweep': 'sweep', 'loft': 'loft', 'sheet': 'sheet', 'flange': 'flange', 'sheetbuild': 'flange', 'sheetmode':'unfold_sheet', 'unfold_sheet':'unfold_sheet', 'fold_sheet':'fold_sheet', 'sheet_sync':'sheet_sync', 'thread': 'thread',
          'ply': 'ply', 'ply_wall': 'ply_wall', 'ply_between': 'ply_between', 'ply_joints': 'ply_joints', 'ply_unfold': 'ply_unfold', 'ply_fold': 'ply_fold', 'tabwall': 'tabwall', 'scale': 'scale', 'color': 'color', 'matchsize': 'matchsize', 'tilt': 'tilt', 'gear': 'gear', 'gear_pair': 'gearpair', 'sketch_fillet': 's_sfillet', 'sketch_join': 's_sjoin', 'sketch_mirror': 's_smirror', 'reblend': 'mod', 'enclosure': 'enclosure', 'enc_hole': 'enchole', 'enc_vent': 'encvent', 'enc_rib': 'encrib', 'enc_ext': 'encext', 'enc_part': 'encpart', 'enc_panel': 'encpanel', 'enc_cable': 'enccable', 'enc_opt': 'encopt', 'enc_fit': 'encfit', 'vent': 'vent', 'tex': 'tex', 'enc_regen': 'enclosure', 'enc_mode': 'enclosure', 'enc_convert': 'enclosure', 'twist': 'twist', 'link': 'link'}
 # etykieta operacji uruchamianej przez run_operation -> klucz ikony
@@ -2130,6 +2130,54 @@ def run_web(bodies, recipe):
     shape, mesh = offloaded_shape(web.build_web_shape, body.shape, sketches, float(recipe['thickness']), recipe.get('side', 'sym'),
                                   recipe.get('extent', 'next'), float(recipe.get('depth', 10.0)), bool(recipe.get('reverse')), bool(recipe.get('extend', True)))
     return _replace(bodies, body.changed(shape, mesh))
+
+
+def run_coil(bodies, recipe):
+    """ZWÓJ: spirala albo rowkowanie z profilu - nowa bryła albo połączona / wycięta / wspólna z bryłą docelową."""
+    from . import coil
+    frame = tuple(tuple(float(c) for c in v) for v in recipe['frame'])
+    op = recipe.get('op', 'join')
+    if op == 'new' or not recipe.get('body'):
+        shape, mesh = offloaded_shape(coil.build_result, None, 'new', frame, recipe['params'])
+        name = 'Rowkowanie' if recipe['params'].get('kind') == 'grooves' else 'Zwój'
+        return [*bodies, Body(name, shape, 'solid', id=recipe.get('out') or uuid.uuid4().hex).prepared()]
+    body = _body(bodies, recipe['body'])
+    shape, mesh = offloaded_shape(coil.build_result, body.shape, op, frame, recipe['params'])
+    return _replace(bodies, body.changed(shape, mesh))
+
+
+def offplane_frame(source, bodies):
+    """Układ płaszczyzny wskazanej w kroku: standardowa (XY / XZ / YZ), ściana (zapisany układ) albo istniejąca płaszczyzna odniesienia."""
+    kind = source['kind']
+    if kind == 'std':
+        return kernel.frame_of(source['name'])
+    if kind == 'plane':
+        body = _body(bodies, source['id'])
+        return kernel.frame_of(body.plane)
+    f = source['frame']
+    return kernel.Frame(tuple(float(c) for c in f[0]), tuple(float(c) for c in f[1]), tuple(float(c) for c in f[2]))
+
+
+def offplane_body(frame, distance, size, name, ident):
+    """Płaszczyzna odniesienia (rodzaj 'plane'): kwadrat o boku size w układzie przesuniętym o distance wzdłuż normalnej."""
+    n = np.asarray(frame.normal, float)
+    n = n / np.linalg.norm(n)
+    origin = np.asarray(frame.origin, float) + n * float(distance)
+    shifted = kernel.Frame(tuple(round(float(c), 9) for c in origin), tuple(frame.xdir), tuple(frame.normal))
+    half = float(size) / 2
+    plane = cq.Plane(origin=cq.Vector(*map(float, origin)), xDir=cq.Vector(*map(float, frame.xdir)), normal=cq.Vector(*map(float, n)))
+    wire = cq.Workplane(plane).rect(2 * half, 2 * half).val()
+    face = cq.Face.makeFromWires(wire)
+    return Body(name, face, 'plane', shifted, id=ident, meta={'refplane': {'size': float(size), 'distance': float(distance)}}).prepared()
+
+
+def run_offplane(bodies, recipe):
+    """PŁASZCZYZNA ODSUNIĘTA: nowa płaszczyzna odniesienia równoległa do wybranej, o zadaną odległość (można na niej szkicować)."""
+    frame = offplane_frame(recipe['source'], bodies)
+    d = float(recipe['distance'])
+    if abs(d) < 1e-9:
+        raise kernel.CadError('Odległość płaszczyzny musi być różna od zera.')
+    return [*bodies, offplane_body(frame, d, float(recipe.get('size', 100.0)), recipe.get('name') or 'Płaszczyzna odsunięta', recipe.get('out') or uuid.uuid4().hex)]
 
 
 def run_transform(bodies, recipe):
@@ -4573,7 +4621,7 @@ def place_bodies(bodies, ids, move=(0, 0, 0), rotate=(0, 0, 0)):
     return tuple(out)
 
 
-RUNNERS = {'multi': run_multi, 'ply_panel': run_ply_panel, 'ply_wall': run_ply_wall, 'ply_between': run_ply_between, 'ply_joints': run_ply_joints, 'ply_fold': run_ply_fold, 'sheet_tabwall': run_sheet_tabwall, 'scale': run_scale, 'delete': run_delete, 'rename': run_rename, 'color': run_color, 'folder': run_folder, 'thread': run_thread, 'thread_real': run_thread_real, 'sketchmeta': run_sketchmeta, 'trim': run_trim, 'text': run_text, 'extrude': run_extrude, 'revolve': run_revolve, 'sweep': run_sweep, 'loft': run_loft, 'pattern': run_pattern, 'mod': run_mod, 'web': run_web, 'shell': run_shell, 'transform': run_transform, 'mirror': run_mirror, 'split': run_split, 'bool': run_bool, 'sheet': run_sheet, 'flange': run_flange, 'sheetbuild': run_sheetbuild, 'sheetmode':run_sheetmode, 'mate': run_mate, 'featmove': run_featmove, 'tilt': run_tilt, 'link': run_link, 'gear': run_gear, 'gear_pair': run_gear_pair, 'sketch_fillet': run_sketch_fillet, 'sketch_join': run_sketch_join, 'sketch_mirror': run_sketch_mirror, 'reblend': run_reblend, 'enclosure': run_enclosure, 'enc_hole': run_enc_hole, 'enc_vent': run_enc_vent, 'enc_rib': run_enc_rib, 'enc_ext': run_enc_ext, 'enc_part': run_enc_part, 'enc_panel': run_enc_panel, 'enc_cable': run_enc_cable, 'enc_opt': run_enc_opt, 'enc_fit': run_enc_fit, 'vent': run_vent, 'tex': run_tex, 'enc_regen': run_enc_regen, 'enc_mode': run_enc_mode, 'enc_convert': run_enc_convert, 'twist': run_twist}
+RUNNERS = {'multi': run_multi, 'ply_panel': run_ply_panel, 'ply_wall': run_ply_wall, 'ply_between': run_ply_between, 'ply_joints': run_ply_joints, 'ply_fold': run_ply_fold, 'sheet_tabwall': run_sheet_tabwall, 'scale': run_scale, 'delete': run_delete, 'rename': run_rename, 'color': run_color, 'folder': run_folder, 'thread': run_thread, 'thread_real': run_thread_real, 'sketchmeta': run_sketchmeta, 'trim': run_trim, 'text': run_text, 'extrude': run_extrude, 'revolve': run_revolve, 'sweep': run_sweep, 'loft': run_loft, 'pattern': run_pattern, 'mod': run_mod, 'web': run_web, 'coil': run_coil, 'offplane': run_offplane, 'shell': run_shell, 'transform': run_transform, 'mirror': run_mirror, 'split': run_split, 'bool': run_bool, 'sheet': run_sheet, 'flange': run_flange, 'sheetbuild': run_sheetbuild, 'sheetmode':run_sheetmode, 'mate': run_mate, 'featmove': run_featmove, 'tilt': run_tilt, 'link': run_link, 'gear': run_gear, 'gear_pair': run_gear_pair, 'sketch_fillet': run_sketch_fillet, 'sketch_join': run_sketch_join, 'sketch_mirror': run_sketch_mirror, 'reblend': run_reblend, 'enclosure': run_enclosure, 'enc_hole': run_enc_hole, 'enc_vent': run_enc_vent, 'enc_rib': run_enc_rib, 'enc_ext': run_enc_ext, 'enc_part': run_enc_part, 'enc_panel': run_enc_panel, 'enc_cable': run_enc_cable, 'enc_opt': run_enc_opt, 'enc_fit': run_enc_fit, 'vent': run_vent, 'tex': run_tex, 'enc_regen': run_enc_regen, 'enc_mode': run_enc_mode, 'enc_convert': run_enc_convert, 'twist': run_twist}
 
 
 _BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -4697,6 +4745,10 @@ def reads(recipe, current):
         return {recipe['id']}
     if kind == 'web':
         return {recipe['body'], *recipe['sketches']}
+    if kind == 'offplane':
+        return {recipe['source']['id']} if recipe['source']['kind'] == 'plane' else set()
+    if kind == 'coil':
+        return {recipe['body']} if recipe.get('body') and recipe.get('op', 'join') != 'new' else set()
     if kind == 'bool':
         return {recipe['base'], *recipe['tools'], *(recipe.get('bases') or ())}
     if kind == 'mate':

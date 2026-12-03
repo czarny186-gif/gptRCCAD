@@ -6530,6 +6530,101 @@ class StudioTests(unittest.TestCase):
 
     # 0.5.92: osobne narzędzia Zaokrąglenie / Faza, wartość wpisana przed wyborem krawędzi zostaje, kilka zaokrągleń naraz bez Shift,
     # usunięcie obiektu usuwa z historii jego kroki
+    def test_coil_tool_cut_on_face_grooves_on_cylinder_and_home_view(self):
+        import cadquery as cq
+        w=self.w
+        TABS=__import__('rccad.studio',fromlist=['TABS']).TABS
+        self.assertIn('coil',w.tools);self.assertIn('coil',TABS['Bryła']);self.assertIn('coil',__import__('rccad.studio',fromlist=['FAVORITE_TOOLS']).FAVORITE_TOOLS)
+        self.assertIn('t_coil',[h[0] for h in __import__('rccad.help',fromlist=['x']).TOPICS]) if hasattr(__import__('rccad.help',fromlist=['x']),'TOPICS') else None
+        box=Body('Blok',cq.Workplane('XY').box(40,40,20,centered=(True,True,False)).val(),'solid').prepared()
+        w.document.commit([box]);w.refresh();self.wait()
+        # widok domowy: cała siatka robocza w oknie, ale bez skrajnego oddalenia
+        w.view.fit_all();near=float(w.view.opts['distance']);w.home.click();far=float(w.view.opts['distance'])
+        self.assertGreater(far,near);self.assertLess(far,2000)
+        w.tools['coil'].click();self.assertEqual(w.mode,'coil');self.assertTrue(w.coil_panel.isVisibleTo(w))
+        self.assertIsNotNone(w.coil_panel.scroll)                               # okno ma suwak
+        self.assertEqual(w.coil_body,box.id)                                    # jedyna bryła wybrana sama
+        w.coil_op.setCurrentIndex(2);self.assertEqual(w.coil_op.currentData(),'cut')
+        # klik w górną ścianę: zwój na płasko na ścianie, przy Wytnij idzie w głąb bryły
+        top=next(f for f in box.shape.Faces() if abs(f.Center().z-20)<1e-6 and f.geomType()=='PLANE')
+        x,y=w.view.project_one(np.array([5,5,20.0]))
+        w.view.set_hover_mesh(None);w.coil_hover(x,y)
+        w.pick_coil(x,y)
+        self.assertEqual(w.coil_src,'face');self.assertTrue(w.coil_reverse.isChecked())
+        np.testing.assert_allclose(w.coil_frame.normal,(0,0,1),atol=1e-6)
+        w.coil_diameter.setValue(20);w.coil_pitch.setValue(4);w.coil_size.setValue(2);w.coil_turns.setValue(3)
+        r=w.coil_recipe();self.assertEqual((r['type'],r['op'],r['params']['reverse']),('coil','cut',True))
+        v0=box.shape.Volume();n0=len(w.document.infos()[0])
+        w.apply_coil();self.wait();self.wait()
+        out=w.document.get(box.id);self.assertLess(out.shape.Volume(),v0-50)
+        self.assertEqual(len(w.document.infos()[0]),n0+1);self.assertEqual(w.document.infos()[0][-1]['op']['type'],'coil')
+        self.assertEqual(len(out.shape.Solids()),1);self.assertTrue(out.shape.isValid())
+        again=hist.run_recipe(w.document.states()[-2][0],w.document.infos()[0][-1]['op'])
+        self.assertAlmostEqual(next(b for b in again if b.id==box.id).shape.Volume(),out.shape.Volume(),1)
+        # rowkowanie na walcu: klik w ścianę walcową ustawia oś i średnicę, ringi wycinają rowki
+        w.set_mode(None);self.wait()
+        pin=Body('Wałek',cq.Workplane('XY').circle(10).extrude(30).translate((100,0,0)).val(),'solid').prepared()
+        w.document.commit([*w.document.bodies,pin]);w.refresh();self.wait()
+        w.tools['coil'].click();w.coil_body=pin.id;w._coil_sync()
+        w.coil_kind.setCurrentIndex(w.coil_kind.findData('grooves'));w.coil_op.setCurrentIndex(2)
+        x,y=w.view.project_one(np.array([110.0,0,15.0]))
+        w.pick_coil(x,y);self.assertEqual(w.coil_src,'cylinder');self.assertAlmostEqual(w.coil_diameter.value(),20,3)
+        np.testing.assert_allclose(abs(w.coil_frame.normal[2]),1,atol=1e-6)
+        w.coil_turns.setValue(4);w.coil_pitch.setValue(5);w.coil_size.setValue(2);w.coil_dir.setCurrentIndex(w.coil_dir.findData('sym'))
+        vp=pin.shape.Volume();w.apply_coil();self.wait();self.wait()
+        got=w.document.get(pin.id);self.assertLess(got.shape.Volume(),vp-100)
+        self.assertEqual(w.document.infos()[0][-1]['op']['params']['kind'],'grooves')
+        # kolizja skoku z przekrojem: czytelny komunikat
+        with self.assertRaises(k.CadError):
+            coil_mod=__import__('rccad.coil',fromlist=['x']);coil_mod.build_tool(((0,0,0),(1,0,0),(0,0,1)),dict(size=5,pitch=4))
+
+    def test_offset_plane_tool_chain_sketch_save_and_no_pick_blocking(self):
+        import cadquery as cq, tempfile, os
+        from rccad.document import Document
+        w=self.w
+        TABS=__import__('rccad.studio',fromlist=['TABS']).TABS
+        self.assertIn('offplane',w.tools);self.assertIn('offplane',TABS['Szkic'])
+        box=Body('Blok',cq.Workplane('XY').box(40,40,20,centered=(True,True,False)).val(),'solid').prepared()
+        w.document.commit([box]);w.refresh();self.wait()
+        w.tools['offplane'].click();self.assertEqual(w.mode,'offplane');self.assertTrue(w.view.pick_refplanes)
+        self.assertIsNotNone(w.opl_panel.scroll)
+        # klik w górną ścianę: płaszczyzna 15 mm nad nią (normalna na zewnątrz)
+        x,y=w.view.project_one(np.array([5,5,20.0]))
+        w.offplane_hover(x,y);w.pick_offplane(x,y)
+        self.assertEqual(w.opl_src['kind'],'face');np.testing.assert_allclose(w.opl_frame.normal,(0,0,1),atol=1e-6)
+        w.opl_dist.setValue(15)
+        n0=len(w.document.infos()[0])
+        w.apply_offplane();self.wait();self.wait()
+        planes=[b for b in w.document.bodies if b.kind=='plane'];self.assertEqual(len(planes),1)
+        p1=planes[0];self.assertEqual(w.mode,None)
+        np.testing.assert_allclose(k.frame_of(p1.plane).origin[2],35,atol=1e-6)
+        self.assertEqual(len(w.document.infos()[0]),n0+1);self.assertEqual(w.document.infos()[0][-1]['op']['type'],'offplane')
+        self.assertEqual(p1.shape.Area()>0,True)
+        # płaszczyzna odniesienia nie zasłania brył przy zwykłym klikaniu, ale jest wybieralna w narzędziu płaszczyzny
+        x,y=w.view.project_one(np.array([0,0,35.0]))
+        w.view.pick_refplanes=False
+        hit=w.view.pick_face(x,y);self.assertTrue(hit is None or w.document.get(hit[0]).kind!='plane')
+        # łańcuch: odsunięcie od płaszczyzny odniesienia
+        w.tools['offplane'].click();w.view.pick_refplanes=True
+        w.view.fit_all();x,y=w.view.project_one(np.array([0,0,35.0]))
+        w.pick_offplane(x,y);self.assertEqual(w.opl_src,dict(kind='plane',id=p1.id))
+        w.opl_dist.setValue(-5);w.apply_offplane();self.wait();self.wait()
+        planes=[b for b in w.document.bodies if b.kind=='plane'];self.assertEqual(len(planes),2)
+        p2=next(b for b in planes if b.id!=p1.id);np.testing.assert_allclose(k.frame_of(p2.plane).origin[2],30,atol=1e-6)
+        # szkic na płaszczyźnie odniesienia
+        w.set_mode('plane');w.view.fit_all()
+        fr,face=w.pick_surface(*w.view.project_one(np.array([0,0,35.0])),True)
+        self.assertIsNotNone(fr);np.testing.assert_allclose(k.frame_of(fr).origin[2],35,atol=1e-6)
+        w.set_mode(None)
+        # wyniki nie trafiają do eksportu; zapis i odczyt projektu zachowuje płaszczyzny
+        self.assertTrue(all(b.kind!='plane' for b in w.export_bodies()))
+        path=os.path.join(tempfile.mkdtemp(),'p.rccadx');w.document.save(path)
+        back=Document.load(path);got=[b for b in back.bodies if b.kind=='plane']
+        self.assertEqual(sorted(round(k.frame_of(b.plane).origin[2],6) for b in got),[30,35])
+        # historia: powtórzenie kroku daje tę samą płaszczyznę
+        again=hist.run_recipe(w.document.states()[-2][0],w.document.infos()[0][-1]['op'])
+        self.assertTrue(any(b.kind=='plane' and abs(k.frame_of(b.plane).origin[2]-30)<1e-6 for b in again))
+
     def test_deleting_sketch_keeps_solid_extruded_from_it(self):
         w=self.w
         sketch=Body('Szkic XY',k.sketch('rectangle','XY',20,20),'sketch','XY').prepared()

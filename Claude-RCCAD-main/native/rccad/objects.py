@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSc
 from . import icons, shell_ui as ui
 
 GROUPS = (('sketch', 'Szkice', 'sketch'), ('cline', 'Linie konstrukcyjne', 'cline'), ('text', 'Teksty', 'text'), ('solid', 'Bryły', 'solid'),
-          ('step', 'STEP', 'step'), ('mesh', 'STL', 'stl'), ('svg', 'SVG', 'svg'), ('dxf', 'DXF', 'dxf'), ('image', 'Obrazy', 'image'), ('encl', 'Obudowy', 'enclosure'))
+          ('step', 'STEP', 'step'), ('mesh', 'STL', 'stl'), ('svg', 'SVG', 'svg'), ('dxf', 'DXF', 'dxf'), ('image', 'Obrazy', 'image'), ('plane', 'Płaszczyzny', 'offplane'), ('encl', 'Obudowy', 'enclosure'))
 WIDTH = 292
 
 QSS = """
@@ -52,6 +52,8 @@ def category(body):
         return 'cline'
     if body.kind == 'image':
         return 'image'            # obraz-podkład (Import → obraz): zaznacza się tylko tutaj, na liście
+    if body.kind == 'plane':
+        return 'plane'            # płaszczyzna odniesienia (Płaszczyzna odsunięta)
     if body.kind == 'encl' or (body.kind == 'solid' and (body.meta or {}).get('enclosure')):
         return 'encl'             # definicja obudowy i obudowy z Generatora obudów (także podstawa i pokrywa)
     source = getattr(body, 'source', '')

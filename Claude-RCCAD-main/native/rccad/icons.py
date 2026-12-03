@@ -316,6 +316,30 @@ def _draw_web(p, ink, acc, soft, pen):
     p.drawPolygon(QPolygonF([QPointF(12.5, 22), QPointF(36, 14), QPointF(37.5, 17), QPointF(14, 25.5)]))
 
 
+def _draw_offplane(p, ink, acc, soft, pen):
+    """PŁASZCZYZNA ODSUNIĘTA: dolna płaszczyzna (niebieska), nad nią odsunięta (pomarańczowa) i strzałka odległości."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    p.drawPolygon(QPolygonF([QPointF(6, 36), QPointF(30, 28), QPointF(43, 37), QPointF(19, 45)]))
+    p.setBrush(QColor(acc)); p.setPen(pen(acc, 2.0))
+    p.drawPolygon(QPolygonF([QPointF(6, 18), QPointF(30, 10), QPointF(43, 19), QPointF(19, 27)]))
+    p.setPen(pen(ink, 2.0)); p.setBrush(Qt.NoBrush)
+    p.drawLine(QPointF(24, 36), QPointF(24, 22))
+    p.setBrush(QColor(ink)); p.setPen(Qt.NoPen)
+    p.drawPolygon(QPolygonF([QPointF(24, 20), QPointF(20.5, 26), QPointF(27.5, 26)]))
+
+
+def _draw_coil(p, ink, acc, soft, pen):
+    """ZWÓJ: sprężyna - cztery zwoje (niebieskie z konturem) i pomarańczowa oś ze strzałką."""
+    p.setBrush(Qt.NoBrush)
+    dash = pen(ink, 1.4); dash.setStyle(Qt.DashLine); p.setPen(dash); p.drawLine(QPointF(24, 4), QPointF(24, 45))
+    for i in range(4):
+        y = 10 + i * 8.5
+        p.setBrush(soft); p.setPen(pen(ink, 2.2))
+        p.drawEllipse(QRectF(9, y, 30, 9))
+    p.setPen(pen(acc, 3.0)); p.drawLine(QPointF(24, 44), QPointF(24, 9))
+    p.setBrush(QColor(acc)); p.setPen(Qt.NoPen); p.drawPolygon(QPolygonF([QPointF(24, 3), QPointF(19, 11), QPointF(29, 11)]))
+
+
 def _draw_image(p, ink, acc, soft, pen):
     """Obraz-podkład: ramka ze zdjęciem (góry i słońce w kolorze akcentu)."""
     p.setBrush(soft); p.setPen(pen(ink, 2.4)); p.drawRoundedRect(QRectF(6, 9, 36, 30), 3.5, 3.5)
@@ -566,6 +590,10 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
         _draw_twist(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_web', 'web'):
         _draw_web(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_offplane', 'offplane'):
+        _draw_offplane(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_coil', 'coil'):
+        _draw_coil(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_image', 'image'):
         _draw_image(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('tw_global', 'tw_local'):
@@ -1277,6 +1305,10 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             _draw_twist(p, ink, acc, soft, pen)
         elif name == 'web':
             _draw_web(p, ink, acc, soft, pen)
+        elif name == 'offplane':
+            _draw_offplane(p, ink, acc, soft, pen)
+        elif name == 'coil':
+            _draw_coil(p, ink, acc, soft, pen)
         elif name in ('image', 'libimage'):
             _draw_image(p, ink, acc, soft, pen)
         elif name == 'cog':
