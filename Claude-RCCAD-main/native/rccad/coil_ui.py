@@ -136,6 +136,7 @@ class CoilTools:
 
     def _coil_leave(self):
         self._coil_timer.stop()
+        self._coil_done = None
         self.override = {}
         self.view.set_preview_mesh(None)
         self.view.set_hover_mesh(None)
@@ -342,6 +343,7 @@ class CoilTools:
                 self.coil_status.setText('Dla tych wymiarów nie udało się policzyć zwoju - zostaje ostatni poprawny podgląd. Zmień wymiar.' if error else '')
                 return                              # zwój nie znika: zostaje ostatni poprawny podgląd
             shape, mesh = value
+            self._coil_done = (sig, shape, mesh)          # zatwierdzenie użyje tego wyniku zamiast liczyć zwój drugi raz
             if body is None:
                 self.override = {}
                 self._coil_new_preview = True
@@ -365,12 +367,16 @@ class CoilTools:
             self.toast('Wskaż bryłę i położenie zwoju (płaszczyznę albo ścianę).')
             return
         self._coil_timer.stop()
+        body = self.document.get(recipe['body']) if recipe['body'] else None
+        sig = repr((recipe, id(body.shape if body is not None else None)))
+        done = getattr(self, '_coil_done', None)
+        ready = (done[1], done[2]) if done is not None and done[0] == sig else None      # ten sam zwój co w podglądzie
         recipe['out'] = uuid.uuid4().hex
         existing = list(self.document.bodies)
         label = 'Rowkowanie' if recipe['params']['kind'] == 'grooves' else 'Zwój'
 
         def build():
-            return list(hist.run_coil(existing, recipe))
+            return list(hist.run_coil(existing, recipe, ready))
 
         def apply(bodies):
             self.document.pending_op = recipe

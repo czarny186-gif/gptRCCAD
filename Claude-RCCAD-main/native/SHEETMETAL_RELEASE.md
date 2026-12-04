@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.105 — szybszy Zwój
+
+- **Zwój liczy się kilka razy szybciej**: spiralę do operacji na bryle (Połącz / Wytnij / Wspólna) program dzieli na pojedyncze obroty zamiast jednej długiej helisy - czas rośnie teraz prawie liniowo z liczbą obrotów (pomiar: 20 obrotów 6 s → 2,2 s, 40 obrotów 21 s → 4,6 s, 10 obrotów 1,8 s → 1,2 s na wycięciu w walcu).
+- **Zatwierdzenie nie liczy drugi raz**: gdy podgląd jest gotowy i nic się nie zmieniło, Zastosuj / Enter używa wyniku z podglądu.
+- Zwój, którego oś leży dokładnie na powierzchni walca (styczny), przestał kończyć się błędem „niepoprawna geometria” - czyszczenie ścian, które w tym układzie się wysypywało, jest teraz pomijane.
+- Ograniczenia: bardzo wiele obrotów (kilkadziesiąt i więcej) na dużej bryle nadal liczy się kilka sekund; Rowkowanie (pierścienie) było i jest szybkie. Zwój „Nowa” (sama spirala) bez bryły liczy się jak dotąd.
+
 # RCCAD Desktop 0.5.104 — nowe sterowanie myszą: prawy obraca, lewy zaznacza obszar
 
 - **Prawy przycisk** (przytrzymany i przesuwany) obraca widok kamery w różnych płaszczyznach - przejął zadanie lewego. **Kółko** bez zmian: przytrzymane i przesuwane przesuwa widok w płaszczyźnie ekranu (Shift + lewy też przesuwa).

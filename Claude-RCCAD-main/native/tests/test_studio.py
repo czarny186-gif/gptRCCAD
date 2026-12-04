@@ -6695,6 +6695,38 @@ class StudioTests(unittest.TestCase):
         QTest.mousePress(v,QtC.RightButton,QtC.NoModifier,QPoint(400,300));move(460,330,QtC.RightButton);QTest.mouseRelease(v,QtC.RightButton,QtC.NoModifier,QPoint(460,330))
         self.assertNotEqual((float(v.opts['azimuth']),float(v.opts['elevation'])),cam0)
 
+    def test_coil_pieces_match_whole_helix_tangent_case_and_apply_reuses_preview(self):
+        import cadquery as cq
+        coil_mod=__import__('rccad.coil',fromlist=['x']);frame=((0,0,0),(1,0,0),(0,0,1))
+        def mvol(shape):
+            v,f=shape.tessellate(0.01,0.1);v=np.array([[a.x,a.y,a.z] for a in v]);f=np.array(f)
+            a,b,c=v[f[:,0]],v[f[:,1]],v[f[:,2]];return abs(np.einsum('ij,ij->i',a,np.cross(b,c)).sum()/6)
+        cyl=cq.Workplane('XY').circle(15).extrude(60).val()
+        for kw in (dict(turns=7.5,pitch=5,size=3,w=3,hand='left',shape='trap',size2=2),dict(turns=6,turns2=3,dir='two',pitch=4,size=2,w=20,diameter=24,shape='square')):
+            for op in ('cut','join'):
+                p=coil_mod.fit({**coil_mod.DEFAULTS,'diameter':30,**kw,'op':op})
+                whole=coil_mod._bool(op,cyl,list(coil_mod.build_tool(frame,p).Solids()))
+                pieces=coil_mod.build_result(cyl,op,frame,p)
+                self.assertAlmostEqual(mvol(whole),mvol(pieces),delta=max(2.0,mvol(whole)*1e-4));self.assertTrue(pieces.isValid())
+        # zwój o osi na powierzchni walca (styczny): wcześniej dawał błąd, teraz się liczy
+        p=coil_mod.fit({**coil_mod.DEFAULTS,'diameter':30,'turns':10,'pitch':4,'size':2,'w':5,'op':'cut'})
+        out=coil_mod.build_result(cyl,'cut',frame,p);self.assertTrue(out.isValid());self.assertLess(mvol(out),mvol(cyl)-100)
+        # zatwierdzenie bierze wynik z podglądu - nie liczy zwoju drugi raz
+        w=self.w
+        box=Body('Blok',cq.Workplane('XY').box(40,40,20,centered=(True,True,False)).val(),'solid').prepared()
+        w.document.commit([box]);w.refresh();self.wait()
+        w.tools['coil'].click();w.coil_op.setCurrentIndex(2)
+        x,y=w.view.project_one(np.array([5,5,20.0]));w.coil_hover(x,y);w.pick_coil(x,y)
+        w.coil_diameter.setValue(20);w.coil_pitch.setValue(4);w.coil_size.setValue(2);w.coil_turns.setValue(3)
+        w._coil_timer.stop();w._coil_preview();self.preview();self.assertIsNotNone(getattr(w,'_coil_done',None))
+        calls=[];real=hist.offloaded_shape
+        hist.offloaded_shape=lambda *a,**k:(calls.append(1),real(*a,**k))[1]
+        try:
+            v0=box.shape.Volume();w.apply_coil();self.wait();self.wait()
+        finally:
+            hist.offloaded_shape=real
+        self.assertEqual(calls,[]);self.assertLess(w.document.get(box.id).shape.Volume(),v0-50)
+
     def test_deleting_sketch_keeps_solid_extruded_from_it(self):
         w=self.w
         sketch=Body('Szkic XY',k.sketch('rectangle','XY',20,20),'sketch','XY').prepared()

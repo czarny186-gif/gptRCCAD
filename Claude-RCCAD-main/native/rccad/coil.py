@@ -104,20 +104,44 @@ def _profile(shape, R, a, b):
     return cq.Wire.makePolygon([cq.Vector(x, 0, z) for x, z in pts], close=True)
 
 
-def _helix_solid(p):
+def _helix_geometry(p):
     R = p['diameter'] / 2
     n1 = float(p['turns'])
     n2 = float(p['turns2']) if p['dir'] == 'two' else 0.0
-    if p['dir'] == 'sym':
-        z0 = -n1 * p['pitch'] / 2
-    else:
-        z0 = -n2 * p['pitch']
-    total = (n1 + n2) * p['pitch']
+    z0 = -n1 * p['pitch'] / 2 if p['dir'] == 'sym' else -n2 * p['pitch']
+    return R, (n1 + n2) * p['pitch'], z0
+
+
+def _helix_solid(p):
+    R, total, z0 = _helix_geometry(p)
     path = cq.Wire.makeHelix(p['pitch'], total, R, lefthand=(p['hand'] == 'left'))
     prof = _profile(p['shape'], R, p['size'], p['size2'])
     solid = cq.Solid.sweep(prof, [], path, True, True)
     solid = cq.Shape.cast(solid.wrapped) if not isinstance(solid, cq.Shape) else solid
     return solid.moved(cq.Location(cq.Vector(0, 0, z0)))
+
+
+def _helix_pieces(p):
+    """Ten sam zwój pocięty na pojedyncze obroty (kopie jednego przeciągnięcia): operacja logiczna na kilkudziesięciu małych
+    bryłach liczy się kilka razy szybciej niż na jednej długiej helisie (czas rośnie szybciej niż liniowo z liczbą obrotów)."""
+    R, total, z0 = _helix_geometry(p)
+    pitch = p['pitch']
+    full = int(total / pitch + 1e-9)
+    rest = total - full * pitch
+    if full < 2:
+        return [_helix_solid(p)]
+    left = p['hand'] == 'left'
+    prof = _profile(p['shape'], R, p['size'], p['size2'])
+
+    def sweep(length):
+        solid = cq.Solid.sweep(prof, [], cq.Wire.makeHelix(pitch, length, R, lefthand=left), True, True)
+        return cq.Shape.cast(solid.wrapped) if not isinstance(solid, cq.Shape) else solid
+
+    one = sweep(pitch)
+    pieces = [one.moved(cq.Location(cq.Vector(0, 0, z0 + i * pitch))) for i in range(full)]
+    if rest > 1e-6 * pitch:
+        pieces.append(sweep(rest).moved(cq.Location(cq.Vector(0, 0, z0 + full * pitch))))
+    return pieces
 
 
 def _ring_solids(p):
@@ -164,7 +188,7 @@ def z_range(p):
     return -n2 * p['pitch'], n1 * p['pitch']
 
 
-def build_tool(frame, p):
+def build_tool(frame, p, pieces=False):
     """Bryła zwoju (albo zestaw pierścieni) w układzie świata. frame = (origin, xdir, normal) - oś zwoju to normalna."""
     p = fit(p)
     check(p)
@@ -176,7 +200,7 @@ def build_tool(frame, p):
         raise CadError('Nie można ustalić osi zwoju.')
     try:
         if p['kind'] == 'helix':
-            parts = [_helix_solid(p)]
+            parts = _helix_pieces(p) if pieces else [_helix_solid(p)]
         else:
             parts = _ring_solids(p)
         solid = cq.Compound.makeCompound(parts) if len(parts) > 1 else parts[0]
@@ -206,7 +230,11 @@ def _bool(op, base, solids):
             result = base.cut(*solids, tol=1e-4)
         else:
             result = base.intersect(*solids, tol=1e-4)
-        return kernel.valid(result.clean())
+        try:
+            result = result.clean()
+        except Exception:
+            pass                        # czyszczenie ścian bywa niewykonalne dla helisy; wynik surowy jest poprawny
+        return kernel.valid(result)
     except CadError:
         raise
     except Exception as exc:
@@ -215,8 +243,9 @@ def _bool(op, base, solids):
 
 def build_result(base, op, frame, p):
     """Kształt po operacji: base - bryła docelowa (None dla Nowa). Dla Nowa zwraca sam zwój. Zwój poza bryłą nie jest błędem (wynik bez zmian / osobny element) - uwagę podaje note()."""
-    tool = build_tool(frame, p)
-    if op == 'new' or base is None:
+    new = op == 'new' or base is None
+    tool = build_tool(frame, p, pieces=not new)
+    if new:
         return tool
     solids = list(tool.Solids())
     if op not in ('join', 'cut', 'intersect'):

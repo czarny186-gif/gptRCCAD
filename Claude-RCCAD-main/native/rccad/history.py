@@ -2132,17 +2132,18 @@ def run_web(bodies, recipe):
     return _replace(bodies, body.changed(shape, mesh))
 
 
-def run_coil(bodies, recipe):
-    """ZWÓJ: spirala albo rowkowanie z profilu - nowa bryła albo połączona / wycięta / wspólna z bryłą docelową."""
+def run_coil(bodies, recipe, ready=None):
+    """ZWÓJ: spirala albo rowkowanie z profilu - nowa bryła albo połączona / wycięta / wspólna z bryłą docelową.
+    ready = (kształt, siatka) policzone już w podglądzie - zatwierdzenie nie liczy zwoju drugi raz."""
     from . import coil
     frame = tuple(tuple(float(c) for c in v) for v in recipe['frame'])
     op = recipe.get('op', 'join')
     if op == 'new' or not recipe.get('body'):
-        shape, mesh = offloaded_shape(coil.build_result, None, 'new', frame, recipe['params'])
+        shape, mesh = ready or offloaded_shape(coil.build_result, None, 'new', frame, recipe['params'])
         name = 'Rowkowanie' if recipe['params'].get('kind') == 'grooves' else 'Zwój'
         return [*bodies, Body(name, shape, 'solid', id=recipe.get('out') or uuid.uuid4().hex).prepared()]
     body = _body(bodies, recipe['body'])
-    shape, mesh = offloaded_shape(coil.build_result, body.shape, op, frame, recipe['params'])
+    shape, mesh = ready or offloaded_shape(coil.build_result, body.shape, op, frame, recipe['params'])
     return _replace(bodies, body.changed(shape, mesh))
 
 
