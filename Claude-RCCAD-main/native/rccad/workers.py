@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import atexit
 from collections import deque
+import functools
 import os
 import threading
 
@@ -87,6 +88,11 @@ def _detach(value):
         return tuple(_detach(v) for v in value)
     if isinstance(value, list):
         return [_detach(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _detach(v) for k, v in value.items()}
+    if isinstance(value, functools.partial):
+        # wytwórcy (makers) wyciągania/obrotu/cięcia to functools.partial z kształtami w argumentach - też wymagają kopii
+        return functools.partial(value.func, *_detach(value.args), **_detach(dict(value.keywords or {})))
     return value
 
 

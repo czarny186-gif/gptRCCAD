@@ -8720,9 +8720,23 @@ class StudioTests(unittest.TestCase):
 
 
 
+    def test_detach_copies_shapes_inside_partial_and_dict(self):
+        import functools
+        import cadquery as cq
+        from rccad import workers
+        box = cq.Workplane('XY').box(5, 5, 5).val()
+        part = functools.partial(lambda a, b=None: a, box, b={'s': box})
+        out = workers._detach((part, [box]))
+        self.assertIsNot(out[0].args[0].wrapped, box.wrapped)
+        self.assertIsNot(out[0].keywords['b']['s'].wrapped, box.wrapped)
+        self.assertIsNot(out[1][0].wrapped, box.wrapped)
+        self.assertAlmostEqual(out[0].args[0].Volume(), 125.0, places=3)
+
+
 def th_cyl_radius(shape):
     from rccad import threads
     return threads.cylinders(shape)[0]['radius']
+
 
 
 if __name__=='__main__':

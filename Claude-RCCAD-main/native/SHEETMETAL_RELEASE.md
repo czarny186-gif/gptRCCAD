@@ -1728,3 +1728,6 @@ Domyślne K=0,44 wymaga sprawdzenia na konkretnym materiale i giętarce. Eksport
 ## Instalacja Windows
 
 Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD Desktop.exe`. Zachowaj katalog `_internal`. `SHA256.txt` zawiera sumę kontrolną paczki. Wydanie powstaje dopiero po testach źródeł i autotestach gotowego EXE, obejmujących również trzy gięcia i odczyt wyeksportowanego DXF.
+
+## 0.5.106
+- Wycinanie/wyciąganie w bryle z obrotu: kształty w argumentach `functools.partial` (wytwórcy operacji) i słownikach są teraz kopiowane przed przekazaniem do kolejki procesów liczących (`workers._detach`) - wcześniej wątek kolejki mógł je serializować, gdy okno je siatkowało (błąd sterty 0xc0000374).
