@@ -20,14 +20,14 @@ import threading
 import weakref
 
 # klucz ikony kroku -> ikona paska narzędzi (icons.pixmap('t_' + nazwa)); wartości wspólne dla wszystkich kroków historii
-ICONS = {'start': 'history', 'web': 'web', 'sketch': 'sketch', 'extrude': 'extrude', 'cut': 'cut', 'intersect': 'bool', 'bool': 'bool', 'mod': 'mod', 'web': 'web', 'coil': 'coil', 'offplane': 'offplane',
+ICONS = {'start': 'history', 'web': 'web', 'sketch': 'sketch', 'extrude': 'extrude', 'cut': 'cut', 'intersect': 'bool', 'bool': 'bool', 'mod': 'mod', 'web': 'web', 'coil': 'coil', 'fastener': 'fastener', 'offplane': 'offplane',
          'mirror': 'mirror', 'split': 'split', 'pattern': 'pattern', 'move': 'move', 'rotate': 'rotate', 'trash': 'trash', 'file': 'file', 'text': 'text', 'revolve': 'revolve', 'shell': 'shell', 'sweep': 'sweep', 'loft': 'loft', 'sheet': 'sheet', 'flange': 'flange', 'sheetbuild': 'flange', 'sheetmode':'unfold_sheet', 'unfold_sheet':'unfold_sheet', 'fold_sheet':'fold_sheet', 'sheet_sync':'sheet_sync', 'thread': 'thread',
          'ply': 'ply', 'ply_wall': 'ply_wall', 'ply_between': 'ply_between', 'ply_joints': 'ply_joints', 'ply_unfold': 'ply_unfold', 'ply_fold': 'ply_fold', 'tabwall': 'tabwall', 'scale': 'scale', 'color': 'color', 'matchsize': 'matchsize', 'tilt': 'tilt', 'gear': 'gear', 'gear_pair': 'gearpair', 'sketch_fillet': 's_sfillet', 'sketch_join': 's_sjoin', 'sketch_mirror': 's_smirror', 'reblend': 'mod', 'enclosure': 'enclosure', 'enc_hole': 'enchole', 'enc_vent': 'encvent', 'enc_rib': 'encrib', 'enc_ext': 'encext', 'enc_part': 'encpart', 'enc_panel': 'encpanel', 'enc_cable': 'enccable', 'enc_opt': 'encopt', 'enc_fit': 'encfit', 'vent': 'vent', 'tex': 'tex', 'enc_regen': 'enclosure', 'enc_mode': 'enclosure', 'enc_convert': 'enclosure', 'twist': 'twist', 'link': 'link'}
 # etykieta operacji uruchamianej przez run_operation -> klucz ikony
 LABEL_ICONS = {'Tworzenie szkicu': 'sketch', 'Nożyczki': 'sketch', 'Zmiana wymiarów szkicu': 'sketch', 'Wyciągnięcie': 'extrude',
                'Wyciągnięcie (dodaj)': 'extrude', 'Obrót': 'revolve', 'Przeciągnięcie': 'sweep', 'Przeciągnięcie (dodaj)': 'sweep', 'Przeciągnięcie (wytnij)': 'cut', 'Przeciągnięcie (część wspólna)': 'intersect', 'Wyciągnięcie złożone': 'loft', 'Wyciągnięcie złożone (dodaj)': 'loft', 'Wyciągnięcie złożone (wytnij)': 'cut', 'Wyciągnięcie złożone (część wspólna)': 'intersect', 'Obrót (dodaj)': 'revolve', 'Obrót (wytnij)': 'cut', 'Obrót (część wspólna)': 'intersect', 'Wycięcie': 'cut', 'Część wspólna': 'intersect', 'Operacja na bryłach': 'bool',
                'Zaokrąglanie': 'mod', 'Skorupa': 'shell', 'Fazowanie': 'mod', 'Odbicie lustrzane': 'mirror', 'Przecięcie': 'split', 'Szyk': 'pattern', 'Przekształcenie': 'move', 'Dopasowanie': 'mate', 'Wyrównanie': 'align',
-               'Wklejanie': 'file', 'Importowanie SVG': 'file', 'Importowanie modelu': 'file', 'Koło zębate': 'gear', 'Para kół zębatych': 'gearpair',
+               'Wklejanie': 'file', 'Importowanie SVG': 'file', 'Importowanie modelu': 'file', 'Koło zębate': 'gear', 'Śruby i nakrętki': 'fastener', 'Para kół zębatych': 'gearpair',
                'Zaokrąglenie szkicu': 's_sfillet', 'Fazowanie szkicu': 's_sfillet', 'Skręcenie (TWIST)': 'twist',
                'Połączenie szkiców': 's_sjoin', 'Lustro szkicu': 's_smirror', 'Wymiar szkicu': 's_sdim',
                'Zmiana zaokrąglenia': 'mod', 'Zmiana fazy': 'mod', 'Usunięcie zaokrąglenia': 'mod', 'Usunięcie fazy': 'mod', 'Definicja obudowy': 'enclosure', 'Obudowa prostokątna': 'enclosure', 'Obudowa z pokrywą': 'enclosure', 'Obudowa (kształt)': 'enclosure', 'Otwór na element': 'enchole', 'Wentylacja': 'encvent', 'Żebra wzmacniające': 'encrib', 'Mocowania zewnętrzne': 'encext', 'Przegrody wewnętrzne': 'encpart', 'Panel sterowania': 'encpanel', 'Prowadzenie przewodów': 'enccable', 'Optymalizacja obudowy': 'encopt', 'Dopasowanie przestrzenne 3D': 'encfit', 'Wentylacja': 'vent', 'Tekstury geometryczne': 'tex', 'Aktualizacja obudowy': 'enclosure', 'Tryb obudowy': 'enclosure', 'Konwersja obudowy do brył': 'enclosure'}
@@ -3627,6 +3627,45 @@ def run_gear(bodies, recipe):
     return [*bodies, body]
 
 
+def fastener_parts(params):
+    """Części zestawu śruba / nakrętka z parametrów (rccad.fasteners) - w procesie liczącym, gdy są gotowe."""
+    from . import fasteners, workers
+    try:
+        if workers.ready():
+            try:
+                return workers.call_any(fasteners.build_parts, params)
+            except workers.Unavailable:
+                pass
+        return fasteners.build_parts(params)
+    except fasteners.FastenerError as exc:
+        raise kernel.CadError(str(exc)) from None
+
+
+def fastener_placed(params):
+    """[(nazwa, kształt w położeniu, gwinty w położeniu, 'bolt' / 'nut')] - części ustawione w wybranej osi i punkcie."""
+    from . import fasteners
+    from . import threads as th
+    p = fasteners.merged(params)
+    matrix = fasteners.placement(p)
+    m4 = np.eye(4)
+    m4[:3, :4] = matrix
+    out = []
+    for part in fastener_parts(p):
+        out.append((part['name'], apply_placement(part['shape'], matrix), tuple(th.transformed(t, m4) for t in part['threads']), part['part']))
+    return out
+
+
+def run_fastener(bodies, recipe):
+    """ŚRUBY I NAKRĘTKI (zakładka Bryła): komplet albo osobno - bryły B-Rep z gwintem kosmetycznym (albo prawdziwymi zwojami),
+    w osi i punkcie z parametrów. Parametry zostają w meta['fastener'] każdej bryły."""
+    ids = list(recipe.get('out') or ())
+    made = []
+    for i, (label, shape, threads, part) in enumerate(fastener_placed(recipe['params'])):
+        made.append(Body(label, shape, 'solid', id=ids[i] if i < len(ids) else uuid.uuid4().hex, threads=threads,
+                         meta={'fastener': dict(recipe['params'], part=part)}).prepared())
+    return [*bodies, *made]
+
+
 def run_gear_pair(bodies, recipe):
     """Para kół walcowych (Przekładnie → Para kół): oba koła z silnika (gears.pair - korekcje, odległość osi, kierunki
     skrętu) ustawione w zazębieniu, jako dwie bryły w jednej grupie listy obiektów. Każde koło ma swoje parametry
@@ -4622,7 +4661,7 @@ def place_bodies(bodies, ids, move=(0, 0, 0), rotate=(0, 0, 0)):
     return tuple(out)
 
 
-RUNNERS = {'multi': run_multi, 'ply_panel': run_ply_panel, 'ply_wall': run_ply_wall, 'ply_between': run_ply_between, 'ply_joints': run_ply_joints, 'ply_fold': run_ply_fold, 'sheet_tabwall': run_sheet_tabwall, 'scale': run_scale, 'delete': run_delete, 'rename': run_rename, 'color': run_color, 'folder': run_folder, 'thread': run_thread, 'thread_real': run_thread_real, 'sketchmeta': run_sketchmeta, 'trim': run_trim, 'text': run_text, 'extrude': run_extrude, 'revolve': run_revolve, 'sweep': run_sweep, 'loft': run_loft, 'pattern': run_pattern, 'mod': run_mod, 'web': run_web, 'coil': run_coil, 'offplane': run_offplane, 'shell': run_shell, 'transform': run_transform, 'mirror': run_mirror, 'split': run_split, 'bool': run_bool, 'sheet': run_sheet, 'flange': run_flange, 'sheetbuild': run_sheetbuild, 'sheetmode':run_sheetmode, 'mate': run_mate, 'featmove': run_featmove, 'tilt': run_tilt, 'link': run_link, 'gear': run_gear, 'gear_pair': run_gear_pair, 'sketch_fillet': run_sketch_fillet, 'sketch_join': run_sketch_join, 'sketch_mirror': run_sketch_mirror, 'reblend': run_reblend, 'enclosure': run_enclosure, 'enc_hole': run_enc_hole, 'enc_vent': run_enc_vent, 'enc_rib': run_enc_rib, 'enc_ext': run_enc_ext, 'enc_part': run_enc_part, 'enc_panel': run_enc_panel, 'enc_cable': run_enc_cable, 'enc_opt': run_enc_opt, 'enc_fit': run_enc_fit, 'vent': run_vent, 'tex': run_tex, 'enc_regen': run_enc_regen, 'enc_mode': run_enc_mode, 'enc_convert': run_enc_convert, 'twist': run_twist}
+RUNNERS = {'multi': run_multi, 'ply_panel': run_ply_panel, 'ply_wall': run_ply_wall, 'ply_between': run_ply_between, 'ply_joints': run_ply_joints, 'ply_fold': run_ply_fold, 'sheet_tabwall': run_sheet_tabwall, 'scale': run_scale, 'delete': run_delete, 'rename': run_rename, 'color': run_color, 'folder': run_folder, 'thread': run_thread, 'thread_real': run_thread_real, 'sketchmeta': run_sketchmeta, 'trim': run_trim, 'text': run_text, 'extrude': run_extrude, 'revolve': run_revolve, 'sweep': run_sweep, 'loft': run_loft, 'pattern': run_pattern, 'mod': run_mod, 'web': run_web, 'coil': run_coil, 'offplane': run_offplane, 'shell': run_shell, 'transform': run_transform, 'mirror': run_mirror, 'split': run_split, 'bool': run_bool, 'sheet': run_sheet, 'flange': run_flange, 'sheetbuild': run_sheetbuild, 'sheetmode':run_sheetmode, 'mate': run_mate, 'featmove': run_featmove, 'tilt': run_tilt, 'link': run_link, 'gear': run_gear, 'gear_pair': run_gear_pair, 'fastener': run_fastener, 'sketch_fillet': run_sketch_fillet, 'sketch_join': run_sketch_join, 'sketch_mirror': run_sketch_mirror, 'reblend': run_reblend, 'enclosure': run_enclosure, 'enc_hole': run_enc_hole, 'enc_vent': run_enc_vent, 'enc_rib': run_enc_rib, 'enc_ext': run_enc_ext, 'enc_part': run_enc_part, 'enc_panel': run_enc_panel, 'enc_cable': run_enc_cable, 'enc_opt': run_enc_opt, 'enc_fit': run_enc_fit, 'vent': run_vent, 'tex': run_tex, 'enc_regen': run_enc_regen, 'enc_mode': run_enc_mode, 'enc_convert': run_enc_convert, 'twist': run_twist}
 
 
 _BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow,
@@ -4818,6 +4857,8 @@ def reads(recipe, current):
     if kind == 'gear':
         return {recipe['replace']} if recipe.get('replace') else set()
     if kind == 'gear_pair':
+        return set()
+    if kind == 'fastener':
         return set()
     if kind == 'text':
         return set()

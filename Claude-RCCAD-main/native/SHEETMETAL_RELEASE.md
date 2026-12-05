@@ -1737,3 +1737,9 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.108
 - Prawdziwe gwinty (eksport STL/STEP, „zamień na rzeczywisty"): zakończenia zwojów na wolnych końcach (czoło śruby, wlot otworu/nakrętki) mają fazę ~45° od średnicy dna do wierzchołka - zęby zbiegają do zera zamiast kończyć się ostrym, pełnym zębem, co ułatwia wkręcanie i nakręcanie. Koniec gwintu przy kołnierzu / dnie otworu nie jest fazowany (naturalny wybieg).
+
+## 0.5.109
+- Nowe narzędzie: Bryła → Śruby i nakrętki (generator). Komplet (nakręcone albo obok siebie do druku) lub osobno; gwinty M, M×P, UNC, UNF, G, Tr, Rd, butelkowe i własny; łby: sześciokątny, z kołnierzem, kwadratowy, walcowy, soczewkowy, stożkowy, półokrągły, bez łba (pręt, set/grub); napędy: imbus, Torx, Torx z kołkiem, Phillips, Pozidriv, płaski, kwadrat, dwa otwory, tri-wing; nakrętki: sześciokątna (zwykła, niska, długa), kwadratowa, z kołnierzem, samohamowna, kołpakowa, skrzydełkowa, okrągła radełkowana, koronowa; gwint na całej długości albo na zadanej; fazy łba, końca śruby i nakrętki; luz do druku 3D; opcjonalnie prawdziwe zwoje. Krok historii „Śruby i nakrętki” (dwuklik edytuje).
+
+## 0.5.110
+- Zawieszenie i zamknięcie programu po wyciągnięciu / wycięciu: argumenty zadań dla procesów liczących są teraz serializowane od razu w wątku wołającym (pod blokadą OCC, na prywatnych kopiach kształtów), a nie w wątku kolejki multiprocessing (`_feed`), który mógł czytać kształty okna w tym samym czasie, gdy okno je siatkowało / zmieniało (błąd sterty 0xc0000374). Obejmuje to także kształty ukryte w obiektach (np. bryły) - wcześniej kopiowane były tylko kształty w krotkach, listach, słownikach i `functools.partial`.

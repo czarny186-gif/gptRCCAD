@@ -343,6 +343,19 @@ def _draw_coil(p, ink, acc, soft, pen):
     p.setBrush(QColor(acc)); p.setPen(Qt.NoPen); p.drawPolygon(QPolygonF([QPointF(24, 3), QPointF(19, 11), QPointF(29, 11)]))
 
 
+def _draw_fastener(p, ink, acc, soft, pen):
+    """ŚRUBY I NAKRĘTKI: śruba z łbem sześciokątnym i gwintem oraz nakrętka na jej końcu (pomarańczowy akcent - gwint)."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    p.drawPolygon(QPolygonF([QPointF(12, 5), QPointF(30, 5), QPointF(34, 10), QPointF(30, 15), QPointF(12, 15), QPointF(8, 10)]))
+    p.drawRect(QRectF(16, 15, 10, 28))
+    p.setPen(pen(acc, 2.0))
+    for y in (22, 27, 32, 37):
+        p.drawLine(QPointF(16, y + 3), QPointF(26, y))
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    p.drawPolygon(QPolygonF([QPointF(30, 28), QPointF(36, 25), QPointF(44, 28), QPointF(44, 36), QPointF(36, 39), QPointF(30, 36)]))
+    p.setBrush(QColor('#ffffff')); p.drawEllipse(QRectF(33, 29, 8, 7))
+
+
 def _draw_image(p, ink, acc, soft, pen):
     """Obraz-podkład: ramka ze zdjęciem (góry i słońce w kolorze akcentu)."""
     p.setBrush(soft); p.setPen(pen(ink, 2.4)); p.drawRoundedRect(QRectF(6, 9, 36, 30), 3.5, 3.5)
@@ -597,6 +610,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
         _draw_offplane(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_coil', 'coil'):
         _draw_coil(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_fastener', 'fastener'):
+        _draw_fastener(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_image', 'image'):
         _draw_image(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('tw_global', 'tw_local'):
@@ -1312,6 +1327,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             _draw_offplane(p, ink, acc, soft, pen)
         elif name == 'coil':
             _draw_coil(p, ink, acc, soft, pen)
+        elif name == 'fastener':
+            _draw_fastener(p, ink, acc, soft, pen)
         elif name in ('image', 'libimage'):
             _draw_image(p, ink, acc, soft, pen)
         elif name == 'cog':

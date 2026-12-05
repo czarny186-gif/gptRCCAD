@@ -8780,6 +8780,53 @@ class StudioTests(unittest.TestCase):
         self.assertGreater(radii(out, .0, np.min), 4.7)    # wlot nakrętki: pogłębienie bez zębów
         self.assertLess(radii(out, 5, np.min), 4.3)
 
+    def test_fastener_generator_set_apart_inch_and_clearance(self):
+        from rccad.studio import TABS
+        w = self.w
+        self.assertIn('fastener', TABS['Bryła'])
+        w.toggle_mode('fastener')
+        self.assertTrue(w.fa_panel.isVisible())
+        p = w.fastener_params()
+        self.assertEqual((p['make'], p['standard'], p['size']), ('both', 'M', 'M10'))
+        w.fa_w['length'].setValue(30)
+        w.fa_w['head'].setCurrentIndex(w.fa_w['head'].findData('cap'))
+        self.assertEqual(w.fa_w['drive'].currentData(), 'hex')               # łeb walcowy dostaje imbus
+        w.fa_w['drive'].setCurrentIndex(w.fa_w['drive'].findData('torx'))
+        w._fa_timer.stop(); w._fa_preview(); self.preview()
+        self.assertIn('Śruba M10', w.fa_status.text())
+        w.apply_fastener(); self.wait()
+        names = [b.name for b in w.document.bodies]
+        self.assertEqual(len(names), 2)
+        self.assertTrue(names[0].startswith('Śruba M10×30') and names[1].startswith('Nakrętka M10'))
+        bolt, nut = w.document.bodies
+        self.assertTrue(bolt.shape.isValid() and nut.shape.isValid())
+        self.assertEqual(bolt.threads[0]['size'], 'M10')
+        self.assertTrue(nut.threads[0]['internal'] and not bolt.threads[0]['internal'])
+        infos, _ = w.document.infos()
+        self.assertEqual(infos[-1]['op']['type'], 'fastener')
+        w.undo(); self.wait(); self.assertEqual(len(w.document.bodies), 0)
+        # calowa śruba UNC 1/4"-20, tylko nakrętka, luz do druku 3D na gwincie
+        w.toggle_mode('fastener')
+        w.set_fastener_params(dict(standard='UNC', size='1/4"-20', make='nut', nut_shape='acorn', clearance=.2, x=50, axis='+X'))
+        w.apply_fastener(); self.wait()
+        nut = w.document.bodies[-1]
+        self.assertTrue(nut.shape.isValid())
+        self.assertEqual((nut.threads[0]['standard'], nut.threads[0]['clearance']), ('UNC', .2))
+        self.assertAlmostEqual(nut.threads[0]['axis'][0], 1.0, 6)
+
+    def test_pack_serializes_shapes_in_calling_thread(self):
+        import pickle
+        import cadquery as cq
+        from rccad import workers
+        from rccad.document import Body
+        box = cq.Workplane('XY').box(4, 5, 6).val()
+        blob = workers._pack((Body('b', box, 'solid'), [box], {'k': box}))
+        body, lst, dct = pickle.loads(blob)
+        self.assertAlmostEqual(body.shape.Volume(), 120.0, places=3)
+        self.assertAlmostEqual(lst[0].Volume(), 120.0, places=3)
+        self.assertAlmostEqual(dct['k'].Volume(), 120.0, places=3)
+        self.assertEqual(workers._call_packed(lambda a, b: a + b, pickle.dumps((1, 2))), 3)
+
 def th_cyl_radius(shape):
     from rccad import threads
     return threads.cylinders(shape)[0]['radius']

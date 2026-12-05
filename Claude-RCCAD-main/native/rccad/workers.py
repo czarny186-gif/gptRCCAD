@@ -96,6 +96,21 @@ def _detach(value):
     return value
 
 
+def _pack(args):
+    """Argumenty zadania serializowane od razu w wątku wołającym (pod OCC_LOCK, na prywatnych kopiach kształtów): kolejka procesów
+    nie dotyka już kształtów okna w swoim wątku (_feed) - wcześniej mogła je czytać, gdy okno je siatkowało albo zmieniało."""
+    import pickle
+    from . import kernel
+    with kernel.OCC_LOCK:
+        return pickle.dumps(_detach(tuple(args)), protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _call_packed(function, blob):
+    """W procesie liczącym: rozpakowanie argumentów i wywołanie funkcji."""
+    import pickle
+    return function(*pickle.loads(blob))
+
+
 def _mesh_job(shape, tolerance, solid, coarse=False):
     """W procesie liczącym: sprawdzenie bryły i siatka do wyświetlania. Zwraca (siatka, None) albo (None, komunikat błędu)."""
     import cadquery as cq
@@ -269,7 +284,7 @@ def call_guarded(key, function, *args, timeout=60.0):
     gen = _abort_gen
     pool = _pool_for(key) if key is not None else _next_pool()
     try:
-        return pool.submit(function, *_detach(args)).result(timeout=float(timeout))
+        return pool.submit(_call_packed, function, _pack(args)).result(timeout=float(timeout))
     except kernel.CadError:
         raise
     except Timeout as exc:
@@ -294,7 +309,7 @@ def call_affine(key, function, *args):
     from . import kernel
     gen = _abort_gen
     try:
-        future = _pool_for(key).submit(function, *_detach(args))
+        future = _pool_for(key).submit(_call_packed, function, _pack(args))
         return future.result(timeout=TIMEOUT)
     except kernel.CadError:
         raise
@@ -335,7 +350,7 @@ def call_any(function, *args):
     from . import kernel
     gen = _abort_gen
     try:
-        return _next_pool().submit(function, *_detach(args)).result(timeout=TIMEOUT)
+        return _next_pool().submit(_call_packed, function, _pack(args)).result(timeout=TIMEOUT)
     except kernel.CadError:
         raise
     except Exception as exc:
@@ -347,7 +362,7 @@ def submit_affine(key, function, *args):
     if not ready():
         return None
     try:
-        return _pool_for(key).submit(function, *_detach(args))
+        return _pool_for(key).submit(_call_packed, function, _pack(args))
     except Exception:
         return None
 
@@ -360,7 +375,7 @@ def run_affine(jobs):
     from . import kernel
     gen = _abort_gen
     try:
-        futures = [_pool_for(key).submit(function, *_detach(args)) for key, function, args in jobs]
+        futures = [_pool_for(key).submit(_call_packed, function, _pack(args)) for key, function, args in jobs]
     except Exception:
         _broken()
         return None
@@ -386,7 +401,7 @@ def fine_meshes(shapes):
         out = []
         for shape in shapes:
             try:
-                out.append(_mesh_pool.submit(_mesh_job, _detach(shape), .12, False, False).result(timeout=TIMEOUT)[0])
+                out.append(_mesh_pool.submit(_call_packed, _mesh_job, _pack((shape, .12, False, False))).result(timeout=TIMEOUT)[0])
             except Exception:
                 out.append(None)
         return out
@@ -433,7 +448,7 @@ def mesh_many(items, tolerance=.12, coarse=False, on_result=None, local=True, al
                 with kernel.OCC_LOCK:
                     # zadanie w tle: kopia kształtu tylko, gdy nie trwa żadne zadanie pierwszoplanowe (boolean na tych samych bryłach)
                     if alive is None or alive():
-                        future = pool.submit(_mesh_job, _detach(shape), tolerance, solid, coarse)
+                        future = pool.submit(_call_packed, _mesh_job, _pack((shape, tolerance, solid, coarse)))
         except Exception:
             future = None
         queued.append((item, future))
