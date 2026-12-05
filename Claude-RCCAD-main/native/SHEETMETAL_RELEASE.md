@@ -1,3 +1,7 @@
+# RCCAD Desktop 0.5.113 — poprawka: obraz (kontury) na klikniętej ścianie
+
+- Naprawiony błąd „too many values to unpack”: przy trybie konturów kliknięcie ściany obiektu kończyło się komunikatem zamiast obrysu. Kontury dopasowują się teraz do rozmiaru ściany i leżą na jej środku (tak samo jak obraz).
+
 # RCCAD Desktop 0.5.112 — pojemniki z gwintem, obraz dopasowany do ściany
 
 - **Nowe narzędzie: Bryła → Pojemniki z gwintem.** Generator okrągłego pojemnika z wieczkiem zamykanym prawdziwym gwintem (dwie bryły B-Rep): średnica, wysokość podstawy i wieczka, grubość ścianki i dna osobno dla podstawy i wieczka, wybór, która część jest nakrętką, rodzaj gwintu (trójkątny 60°, trapezowy, okrągły, butelkowy, słoikowy płytki), skok, wysokość gwintu, kierunek (prawy / lewy), gwint wielokrotny, luz do druku 3D, tekstura (radełko, plaster miodu, kropki, piramidki, łuski, trójkąty) na podstawie i/lub wieczku, układ (obok siebie / zamknięty / rozsunięty) i położenie. Gwint dopasowuje się do średnicy pojemnika, więc nie ma ograniczenia średnicy.

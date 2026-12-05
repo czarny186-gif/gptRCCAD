@@ -364,6 +364,7 @@ class ImageTools:
         if fitted is not None:
             job['settings'] = dict(job['settings'], width=fitted[0])
             job['center'] = fitted[1]
+            job['center_uv'] = fitted[4]                 # środek w układzie płaszczyzny (konturów) - obok punktu 3D (obiekt „obraz”)
             self.toast(f'Obraz dopasowany do ściany: {fitted[0]:.1f} × {fitted[0] * job["info"]["h"] / job["info"]["w"]:.1f} mm '
                        f'(ściana {fitted[2]:.1f} × {fitted[3]:.1f} mm).', 6000)
         self._image_apply(job, plane)
@@ -388,7 +389,7 @@ class ImageTools:
             info = job['info']
             width = min(fw, fh * info['w'] / info['h'])
             center = np.asarray(origin, float) + np.asarray(u, float) * float(a.min() + a.max()) / 2 + np.asarray(v, float) * float(b.min() + b.max()) / 2
-            return float(width), [float(c) for c in center], fw, fh
+            return float(width), [float(c) for c in center], fw, fh, (float(a.min() + a.max()) / 2, float(b.min() + b.max()) / 2)
         except Exception:
             return None
 
@@ -430,6 +431,7 @@ class ImageTools:
         name = (old.name if old is not None else info['name'])[:48]
         width = float(s['width'])
         center = job.get('center')
+        center_uv = job.get('center_uv')
         if old is not None:                       # obraz już leży na płaszczyźnie: kontury trafiają dokładnie pod niego
             meta = old.meta['image']
             frame = imagebg.frame_of_meta(meta)
@@ -439,7 +441,7 @@ class ImageTools:
             loops = imagebg.trace(info['sha'], s['threshold'], s['dark'], s['tolerance'], s['min_length'], float(s.get('smooth', 0.0)))
             if not loops:
                 raise kernel.CadError('Nie znaleziono konturów - zmień próg albo ustaw „Ciemne linie na jasnym tle”.')
-            wires = imagebg.contour_wires(plane, loops, (info['w'], info['h']), width, center, spline=float(s.get('smooth', 0.0)) > 0)
+            wires = imagebg.contour_wires(plane, loops, (info['w'], info['h']), width, center_uv, spline=float(s.get('smooth', 0.0)) > 0)
             if not wires:
                 raise kernel.CadError('Nie udało się zbudować szkiców z konturów obrazu.')
             folder = f'Obrys: {name}'[:60] if len(wires) > 1 else ''

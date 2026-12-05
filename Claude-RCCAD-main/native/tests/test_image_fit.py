@@ -20,22 +20,32 @@ class ImageFitTests(unittest.TestCase):
 
     def test_wide_image_fits_width_of_face(self):
         box = cq.Workplane('XY').box(80, 40, 10)
-        width, center, fw, fh = self.fit(box, '>Z', 400, 200)         # obraz 2:1 na ścianie 80 × 40
+        width, center, fw, fh, uv = self.fit(box, '>Z', 400, 200)         # obraz 2:1 na ścianie 80 × 40
         self.assertAlmostEqual(width, 80.0, 3)
         self.assertAlmostEqual(fw * fh, 3200.0, 2)
         self.assertTrue(np.allclose(center, [0, 0, 5], atol=1e-6))
 
     def test_tall_image_fits_height_of_face(self):
         box = cq.Workplane('XY').box(80, 40, 10)
-        width, _c, _fw, _fh = self.fit(box, '>Z', 200, 400)           # obraz 1:2: wysokość ściany 40 → szerokość 20
+        width, _c, _fw, _fh, _uv = self.fit(box, '>Z', 200, 400)           # obraz 1:2: wysokość ściany 40 → szerokość 20
         self.assertAlmostEqual(width, 20.0, 3)
 
     def test_side_face_and_off_center_face(self):
         box = cq.Workplane('XY').box(60, 20, 30).translate((100, 50, 10))
-        width, center, fw, fh = self.fit(box, '>X', 300, 300)
+        width, center, fw, fh, uv = self.fit(box, '>X', 300, 300)
         self.assertAlmostEqual(width, 20.0, 3)                        # ściana 20 × 30, obraz kwadratowy
         self.assertAlmostEqual(center[0], 130.0, 3)
         self.assertAlmostEqual(center[1], 50.0, 3)
+
+    def test_contours_use_plane_coordinates_of_face_center(self):
+        from rccad import imagebg
+        box = cq.Workplane('XY').box(60, 20, 30).translate((100, 50, 10))
+        face = box.faces('>X').val()
+        frame = kernel.face_frame(face.Center().toTuple(), face.normalAt().toTuple())
+        _w, _c, _fw, _fh, uv = ImageTools._image_fit_to_face(dict(info=dict(w=10, h=10)), frame, face)
+        loops = [[(0, 0), (10, 0), (10, 10), (0, 10)]]
+        wires = imagebg.contour_wires(frame, loops, (10, 10), 20.0, uv)             # współrzędne (U, V), nie punkt 3D
+        self.assertEqual(len(wires), 1)
 
     def test_no_face_means_no_fit(self):
         self.assertIsNone(ImageTools._image_fit_to_face(dict(info=dict(w=1, h=1)), kernel.face_frame((0, 0, 0), (0, 0, 1)), None))
