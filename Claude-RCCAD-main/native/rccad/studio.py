@@ -11357,7 +11357,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
         if self.busy or len(doc.infos()[0]) < 3 or not workers.ready():      # siatki liczą procesy liczące, okno tylko czeka
             return
         self._warming_history = True
-        alive = lambda: self.document is doc and not self.busy and not self._drawing_open()
+        from . import jobs as _jobs
+        alive = lambda: (self.document is doc and not self.busy and not self._drawing_open()
+                         and not _jobs.foreground_active() and time.monotonic() - self._last_input >= 1.0)
 
         def work():
             # po kawałku, z przerwami i tylko gdy nie pracujesz (mysz / klawiatura) - bez ciągłego obciążenia wszystkich rdzeni
@@ -11374,6 +11376,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Of
             self._warming_history = False
 
         job = _Work(work)
+        job.background = True
         job.signals.done.connect(finished)
         job.signals.failed.connect(finished)
         self._warm_history_work = job

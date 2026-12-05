@@ -550,7 +550,7 @@ class Document:
         items = list(todo.values())
         if len(tried) > 20000:
             tried.clear()
-        for b, (mesh, error) in zip(items, workers.mesh_many([(b.shape, b.kind == 'solid') for b in items], coarse=True, local=False)):
+        for b, (mesh, error) in zip(items, workers.mesh_many([(b.shape, b.kind == 'solid') for b in items], coarse=True, local=False, alive=alive)):
             if error is not None and 'Brak wolnego' in str(error):
                 continue                 # procesy zajęte: spróbuje później (bez liczenia w wątku okna)
             tried[id(b.shape)] = b.shape     # każdy kształt próbowany raz - błąd siatki nie wraca w kółko

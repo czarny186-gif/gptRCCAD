@@ -402,7 +402,7 @@ def fine_meshes(shapes):
     return out
 
 
-def mesh_many(items, tolerance=.12, coarse=False, on_result=None, local=True):
+def mesh_many(items, tolerance=.12, coarse=False, on_result=None, local=True, alive=None):
     """items: [(kształt, czy_bryła)] -> [(siatka, None) | (None, komunikat)] w tej samej kolejności.
     Przy co najmniej MIN_PARALLEL kształtach i gotowych procesach liczą procesy (po kolei rozdzielane), inaczej - bieżący proces.
     coarse=True: duże bryły dostają zgrubną siatkę (dokładną dolicza potem okno w tle)."""
@@ -427,7 +427,13 @@ def mesh_many(items, tolerance=.12, coarse=False, on_result=None, local=True):
         shape, solid = item
         pool = _next_pool()
         try:
-            future = pool.submit(_mesh_job, _detach(shape), tolerance, solid, coarse) if pool else None
+            future = None
+            if pool:
+                from . import kernel
+                with kernel.OCC_LOCK:
+                    # zadanie w tle: kopia kształtu tylko, gdy nie trwa żadne zadanie pierwszoplanowe (boolean na tych samych bryłach)
+                    if alive is None or alive():
+                        future = pool.submit(_mesh_job, _detach(shape), tolerance, solid, coarse)
         except Exception:
             future = None
         queued.append((item, future))

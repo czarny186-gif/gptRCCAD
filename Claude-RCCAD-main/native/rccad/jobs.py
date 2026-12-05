@@ -2,6 +2,7 @@
 from collections import deque
 from dataclasses import asdict, dataclass
 from itertools import count
+import threading
 import time
 
 from PySide6.QtCore import QObject, QRunnable, Signal
@@ -68,6 +69,15 @@ class JobQueue:
             raise
 
 
+_FG_LOCK = threading.Lock()
+_FG_COUNT = 0
+
+
+def foreground_active():
+    """True, gdy trwa zadanie pierwszoplanowe (podgląd, operacja) - zadania w tle nie dotykają wtedy wspólnych kształtów OCC."""
+    return _FG_COUNT > 0
+
+
 class WorkSignals(QObject):
     done = Signal(object)
     failed = Signal(str)
@@ -82,8 +92,24 @@ class Work(QRunnable):
         self.job = None
         self.signals = WorkSignals()
         self.elapsed_ms = None
+        self.background = False
 
     def run(self):
+        if self.background:
+            return self._run()
+        global _FG_COUNT
+        with _FG_LOCK:
+            _FG_COUNT += 1
+        try:
+            from . import kernel
+            with kernel.OCC_LOCK:
+                pass            # bariera: kopia kształtu zaczęta przez zadanie w tle kończy się, zanim ruszy to zadanie
+            return self._run()
+        finally:
+            with _FG_LOCK:
+                _FG_COUNT -= 1
+
+    def _run(self):
         if self.job is not None:
             self.job.state = 'running'
         start = time.perf_counter()

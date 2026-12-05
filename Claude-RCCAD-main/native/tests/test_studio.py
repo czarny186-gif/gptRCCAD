@@ -8733,6 +8733,29 @@ class StudioTests(unittest.TestCase):
         self.assertAlmostEqual(out[0].args[0].Volume(), 125.0, places=3)
 
 
+    def test_warm_meshes_skips_copies_while_foreground_job_runs(self):
+        import cadquery as cq
+        from rccad import jobs, workers
+        box = cq.Workplane('XY').box(5, 5, 5).val()
+        calls = []
+        old = workers._detach
+        workers._detach = lambda v: (calls.append(1), old(v))[1]
+        try:
+            items = [(box, True)] * 6
+            out = workers.mesh_many(items, coarse=True, local=False, alive=lambda: False)
+            self.assertFalse(calls)
+            self.assertTrue(all(err for _m, err in out))
+        finally:
+            workers._detach = old
+        seen = []
+        job = jobs.Work(lambda: seen.append(jobs.foreground_active()))
+        job.run()
+        bg = jobs.Work(lambda: seen.append(jobs.foreground_active()))
+        bg.background = True
+        bg.run()
+        self.assertEqual(seen, [True, False])
+        self.assertFalse(jobs.foreground_active())
+
 def th_cyl_radius(shape):
     from rccad import threads
     return threads.cylinders(shape)[0]['radius']
