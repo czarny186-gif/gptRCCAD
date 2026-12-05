@@ -24,7 +24,7 @@ TOOL_OF = {'extrude': 'extrude', 'revolve': 'revolve', 'mod': 'mod', 'shell': 's
            'sweep': 'sweep', 'loft': 'loft', 'pattern': 'pattern', 'mirror': 'mirror', 'split': 'split',
            'transform': None, 'featmove': None, 'mate': None, 'scale': 'scale', 'thread': 'thread',
            'ply_wall': 'ply_wall', 'ply_between': 'ply_between', 'sheet': 'sheet', 'sheetbuild': None, 'sheet_tabwall': 'tabwall',
-           'ply_panel': 'ply', 'ply_joints': 'ply_joints', 'link': 'link', 'gear': 'gear', 'fastener': 'fastener', 'gear_pair': 'gearpair', 'twist': 'twist', 'web': 'web',
+           'ply_panel': 'ply', 'ply_joints': 'ply_joints', 'link': 'link', 'gear': 'gear', 'fastener': 'fastener', 'jar': 'jar', 'gear_pair': 'gearpair', 'twist': 'twist', 'web': 'web',
            'enclosure': 'enclosure', 'enc_hole': 'enchole', 'enc_vent': 'encvent', 'enc_rib': 'encrib', 'enc_ext': 'encext', 'enc_part': 'encpart', 'enc_panel': 'encpanel', 'enc_cable': 'enccable', 'enc_opt': 'encopt', 'enc_fit': 'encfit', 'vent': 'vent', 'tex': 'tex'}   # None: tryb z przepisu
 # narzędzia otwierane na modelu sprzed kroku bez odtworzenia wyboru - elementy wskazuje się ponownie, Zastosuj zastępuje krok
 FRESH_OF = {'thread_real': 'thread', 'flange': 'flange', 'text': 'text'}

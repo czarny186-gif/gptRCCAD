@@ -8814,6 +8814,30 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((nut.threads[0]['standard'], nut.threads[0]['clearance']), ('UNC', .2))
         self.assertAlmostEqual(nut.threads[0]['axis'][0], 1.0, 6)
 
+    def test_jar_generator_threaded_container_assembles_without_overlap(self):
+        from rccad.studio import TABS
+        w = self.w
+        self.assertIn('jar', TABS['Bryła'])
+        w.toggle_mode('jar')
+        self.assertTrue(w.jr_panel.isVisible())
+        p = w.jar_params()
+        self.assertEqual((p['diameter'], p['nut_on'], p['profile']), (60.0, 'lid', 'M'))
+        w.set_jar_params(dict(p, diameter=50, base_h=30, lid_h=16, profile='Tr', pitch=4, thread_h=9, hand='left', clearance=.3, layout='assembled'))
+        w._jr_timer.stop(); w._jr_preview(); self.preview()
+        self.assertIn('gwint', w.jr_status.text())
+        w.apply_jar(); self.wait()
+        base, lid = w.document.bodies
+        self.assertTrue(base.shape.isValid() and lid.shape.isValid())
+        self.assertEqual((base.name, lid.name), ('Pojemnik — podstawa', 'Pojemnik — wieczko'))
+        self.assertAlmostEqual(base.shape.intersect(lid.shape).Volume(), 0.0, 3)         # zwoje obu części w fazie: wieczko nakręcone bez przecięć
+        infos, _ = w.document.infos()
+        self.assertEqual(infos[-1]['op']['type'], 'jar')
+        w.undo(); self.wait(); self.assertEqual(len(w.document.bodies), 0)
+        w.toggle_mode('jar')
+        w.set_jar_params(dict(w.jar_params(), diameter=10, wall_lid=4))                    # za mała średnica gwintu: komunikat zamiast bryły
+        w._jr_timer.stop(); w._jr_preview()
+        self.assertIn('gwint', w.jr_status.text().lower())
+
     def test_pack_serializes_shapes_in_calling_thread(self):
         import pickle
         import cadquery as cq

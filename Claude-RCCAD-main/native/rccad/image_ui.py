@@ -231,7 +231,7 @@ class ImageDialog(QDialog):
             self.plane.addItem('Bez zmiany', 'keep')
         for key, text in PLANES:
             self.plane.addItem(text, key)
-        self.plane.setToolTip('Wskaż na polu roboczym - po OK klikasz płaszczyznę (XY, XZ, YZ albo płaską ścianę bryły), na której ma leżeć obraz.')
+        self.plane.setToolTip('Wskaż na polu roboczym - po OK klikasz płaszczyznę (XY, XZ, YZ albo płaską ścianę bryły), na której ma leżeć obraz. Przy kliknięciu ściany bryły obraz dopasowuje się do jej rozmiaru (mieści się w niej i leży na jej środku).')
         want = 'keep' if edit and s.get('plane') in (None, 'keep') else s.get('plane', 'pick')
         self.plane.setCurrentIndex(max(0, self.plane.findData(want)))
         plane.addWidget(self.plane, 1)
@@ -357,10 +357,40 @@ class ImageTools:
             return
         self._image_apply(job, None if plane == 'keep' else plane)
 
-    def _image_plane_picked(self, plane):
+    def _image_plane_picked(self, plane, face=None):
         job, self._img_job = self._img_job, None
         self.set_mode(None)
+        fitted = self._image_fit_to_face(job, plane, face)
+        if fitted is not None:
+            job['settings'] = dict(job['settings'], width=fitted[0])
+            job['center'] = fitted[1]
+            self.toast(f'Obraz dopasowany do ściany: {fitted[0]:.1f} × {fitted[0] * job["info"]["h"] / job["info"]["w"]:.1f} mm '
+                       f'(ściana {fitted[2]:.1f} × {fitted[3]:.1f} mm).', 6000)
         self._image_apply(job, plane)
+
+    @staticmethod
+    def _image_fit_to_face(job, plane, face):
+        """Szerokość i środek obrazu tak, by cały obraz (z zachowaniem proporcji) mieścił się w prostokącie opisanym na klikniętej,
+        płaskiej ścianie i leżał na jego środku. None - nie kliknięto ściany bryły (płaszczyzna XY / XZ / YZ)."""
+        if face is None or not kernel.is_planar_face(face):
+            return None
+        try:
+            origin, u, v, _n = imagebg.frame_vectors(plane)
+            pts = []
+            for wire in [face.outerWire()]:
+                for edge in wire.Edges():
+                    pts += [edge.positionAt(t).toTuple() for t in np.linspace(0.0, 1.0, 25)]
+            q = np.asarray(pts, float) - np.asarray(origin, float)
+            a, b = q @ np.asarray(u, float), q @ np.asarray(v, float)
+            fw, fh = float(a.max() - a.min()), float(b.max() - b.min())
+            if fw < 1e-6 or fh < 1e-6:
+                return None
+            info = job['info']
+            width = min(fw, fh * info['w'] / info['h'])
+            center = np.asarray(origin, float) + np.asarray(u, float) * float(a.min() + a.max()) / 2 + np.asarray(v, float) * float(b.min() + b.max()) / 2
+            return float(width), [float(c) for c in center], fw, fh
+        except Exception:
+            return None
 
     def _image_apply(self, job, plane):
         s, info = job['settings'], job['info']
@@ -378,10 +408,10 @@ class ImageTools:
         name = old.name if old is not None else info['name']
         try:
             if old is None:
-                body = imagebg.make_body(name, info['sha'], info['w'], info['h'], plane, s['width'], s['mode'], s['opacity'])
+                body = imagebg.make_body(name, info['sha'], info['w'], info['h'], plane, s['width'], s['mode'], s['opacity'], center=job.get('center'))
             else:
                 same_plane = job['settings']['plane'] == 'keep'
-                body = imagebg.with_settings(old, mode=s['mode'], opacity=s['opacity'], width=s['width'], plane=None if same_plane else plane)
+                body = imagebg.with_settings(old, mode=s['mode'], opacity=s['opacity'], width=s['width'], plane=None if same_plane else plane, center=job.get('center'))
         except kernel.CadError as exc:
             self.toast(str(exc))
             return
@@ -399,7 +429,7 @@ class ImageTools:
         old = self.document.get(job['id']) if job['kind'] == 'edit' else None
         name = (old.name if old is not None else info['name'])[:48]
         width = float(s['width'])
-        center = None
+        center = job.get('center')
         if old is not None:                       # obraz już leży na płaszczyźnie: kontury trafiają dokładnie pod niego
             meta = old.meta['image']
             frame = imagebg.frame_of_meta(meta)
@@ -415,7 +445,7 @@ class ImageTools:
             folder = f'Obrys: {name}'[:60] if len(wires) > 1 else ''
             bodies = [Body(f'Obrys {name} {i + 1}', w, 'sketch', plane, folder=folder) for i, w in enumerate(wires)]
             if s['keep'] and old is None:
-                bodies.append(imagebg.make_body(name, info['sha'], info['w'], info['h'], plane, width, 'orig', s['opacity']))
+                bodies.append(imagebg.make_body(name, info['sha'], info['w'], info['h'], plane, width, 'orig', s['opacity'], center=center))
             return hist.prepared_many(bodies)
 
         def apply(bodies):

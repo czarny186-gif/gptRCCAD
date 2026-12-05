@@ -356,6 +356,20 @@ def _draw_fastener(p, ink, acc, soft, pen):
     p.setBrush(QColor('#ffffff')); p.drawEllipse(QRectF(33, 29, 8, 7))
 
 
+def _draw_jar(p, ink, acc, soft, pen):
+    """POJEMNIKI Z GWINTEM: słoik z wieczkiem (pomarańczowy akcent - zwoje gwintu na szyjce)."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    p.drawRoundedRect(QRectF(9, 19, 30, 25), 4, 4)
+    p.setPen(pen(acc, 2.0))
+    for y in (22, 26, 30):
+        p.drawLine(QPointF(11, y + 2), QPointF(37, y))
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    p.drawRoundedRect(QRectF(7, 5, 34, 11), 3, 3)
+    p.setPen(pen(ink, 1.6))
+    for x in (13, 19, 25, 31, 36):
+        p.drawLine(QPointF(x, 7), QPointF(x, 14))
+
+
 def _draw_image(p, ink, acc, soft, pen):
     """Obraz-podkład: ramka ze zdjęciem (góry i słońce w kolorze akcentu)."""
     p.setBrush(soft); p.setPen(pen(ink, 2.4)); p.drawRoundedRect(QRectF(6, 9, 36, 30), 3.5, 3.5)
@@ -612,6 +626,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
         _draw_coil(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_fastener', 'fastener'):
         _draw_fastener(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind in ('x_jar', 'jar'):
+        _draw_jar(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_image', 'image'):
         _draw_image(p, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('tw_global', 'tw_local'):
@@ -1329,6 +1345,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             _draw_coil(p, ink, acc, soft, pen)
         elif name == 'fastener':
             _draw_fastener(p, ink, acc, soft, pen)
+        elif name == 'jar':
+            _draw_jar(p, ink, acc, soft, pen)
         elif name in ('image', 'libimage'):
             _draw_image(p, ink, acc, soft, pen)
         elif name == 'cog':

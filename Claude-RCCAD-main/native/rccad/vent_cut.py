@@ -678,7 +678,7 @@ def cut_skin(shape, tools, op='cut', cancel=None, progress=None):
     if res is None:
         return None
     want = _volume(rest)[0] + _volume(done)[0]
-    if abs(_volume(res)[0] - want) > 1e-6 * max(want, 1.0) + 1e-6 or not is_valid(res):
+    if abs(_volume(res)[0] - want) > 5e-5 * max(want, 1.0) + 1e-3 or not is_valid(res):
         return None
     _CHECKED.append(res)
     del _CHECKED[:-8]

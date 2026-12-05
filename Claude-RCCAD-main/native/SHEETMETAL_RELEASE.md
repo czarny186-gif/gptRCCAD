@@ -1,3 +1,11 @@
+# RCCAD Desktop 0.5.112 — pojemniki z gwintem, obraz dopasowany do ściany
+
+- **Nowe narzędzie: Bryła → Pojemniki z gwintem.** Generator okrągłego pojemnika z wieczkiem zamykanym prawdziwym gwintem (dwie bryły B-Rep): średnica, wysokość podstawy i wieczka, grubość ścianki i dna osobno dla podstawy i wieczka, wybór, która część jest nakrętką, rodzaj gwintu (trójkątny 60°, trapezowy, okrągły, butelkowy, słoikowy płytki), skok, wysokość gwintu, kierunek (prawy / lewy), gwint wielokrotny, luz do druku 3D, tekstura (radełko, plaster miodu, kropki, piramidki, łuski, trójkąty) na podstawie i/lub wieczku, układ (obok siebie / zamknięty / rozsunięty) i położenie. Gwint dopasowuje się do średnicy pojemnika, więc nie ma ograniczenia średnicy.
+- Zwoje obu części są ustawione w fazie (wieczko od razu się nakręca); sprawdzone na wszystkich profilach, obu rolach nakrętki, gwincie lewym i wielokrotnym: po zamknięciu części nie przecinają się. Gdy ścianka podstawy jest za cienka pod czop, pod jego ramieniem grubieje stożkiem 45° (bez podpór w druku).
+- Ograniczenia: tekstura pojawia się po zatwierdzeniu (podgląd jest bez niej), a jej liczenie trwa kilkanaście sekund (radełko na obu częściach ok. 20 s). Wszystkie zwoje są prawdziwe, więc podgląd gwintu liczy się 1-3 s.
+- **Obraz-podkład: kliknięcie ściany obiektu dopasowuje rozmiar obrazu do ściany.** Przy opcji „Wskaż na polu roboczym” obraz mieści się w prostokącie opisanym na ścianie (z zachowaniem proporcji) i leży na jej środku. Płaszczyzny XY / XZ / YZ działają jak dotąd (rozmiar z okna ustawień).
+- Cięcie wielu elementów tekstury po powierzchni walca (0.5.111): tolerancja kontroli objętości poluzowana do 0,005 %, żeby poprawne wyniki z gwintem nie wpadały w wolną ścieżkę.
+
 # RCCAD Desktop 0.5.111 — szybsza tekstura na walcu, brak procesów po zamknięciu
 
 - **Zamknięcie programu kończy wszystkie procesy liczące.** Na Windows proces liczący nie wykrywał końca programu (numer rodzica nie zmienia się po jego zamknięciu), więc zostawał w tle i blokował folder programu przy podmianie wersji. Teraz proces czeka na uchwyt rodzica, program przy zamknięciu kończy siłą także procesy w trakcie liczenia, a po zamknięciu okna proces główny kończy się od razu (bez wątków w tle).
