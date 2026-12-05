@@ -290,3 +290,24 @@ class VentEngineTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SkinCutTests(unittest.TestCase):
+    def test_skin_cut_equals_plain_cut_on_hollow_cylinder(self):
+        import numpy as np
+        from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+        from OCP.gp import gp_Ax2, gp_Pnt, gp_Dir
+        from rccad import vent_cut as vc, kernel
+        from rccad.enclosure import _volume
+        body = cq.Workplane('XY').circle(25).circle(20).extrude(30).val()
+        tools = []
+        for j in range(5):
+            for i in range(24):
+                a = 2 * np.pi * i / 24
+                ax = gp_Ax2(gp_Pnt(24.3 * np.cos(a), 24.3 * np.sin(a), 4 + j * 5.5), gp_Dir(np.cos(a), np.sin(a), 0))
+                tools.append(BRepPrimAPI_MakeBox(ax, 2.5, 2.5, 1.6).Shape())
+        plain = vc.cut_many(body.wrapped, tools)
+        skin = vc.cut_skin(body.wrapped, tools)
+        self.assertIsNotNone(skin)
+        self.assertAlmostEqual(_volume(plain)[0], _volume(skin)[0], places=3)
+        self.assertLess(_volume(skin)[0], _volume(body.wrapped)[0])

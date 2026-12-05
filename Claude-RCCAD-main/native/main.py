@@ -1,6 +1,7 @@
 """Entry point for Python and PyInstaller; never starts a web browser/server."""
 import argparse
 import json
+import logging
 import os
 from pathlib import Path
 import sys
@@ -121,6 +122,11 @@ def main():
         activity.note('okno gotowe')
     except Exception:
         pass
+    try:
+        from rccad import workers as _w
+        app.aboutToQuit.connect(_w.close)        # procesy liczące kończą się razem z oknem (nie blokują folderu programu)
+    except Exception:
+        pass
     return app.exec()
 
 
@@ -128,7 +134,18 @@ if __name__=='__main__':
     import multiprocessing
     multiprocessing.freeze_support()      # procesy liczące w spakowanym programie (Windows): proces potomny nie otwiera drugiego okna
     try:
-        raise SystemExit(main())
+        _code=main()
+        try:
+            from rccad import workers as _w
+            _w.close()
+            logging.shutdown()
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            pass
+        if '--report' not in sys.argv and '--self-test' not in sys.argv:
+            os._exit(int(_code or 0))          # żaden wątek ani proces w tle nie przeżywa zamknięcia okna
+        raise SystemExit(_code)
     except Exception as exc:
         # CI can inspect startup errors even for a --windowed Windows executable.
         if '--report' in sys.argv:

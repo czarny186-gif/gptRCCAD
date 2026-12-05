@@ -58,11 +58,30 @@ def _init():
     from . import kernel  # noqa: F401
     parent = os.getppid()
 
+    def alive():
+        """Windows: os.getppid() zwraca zapamiętany numer rodzica także po jego zamknięciu, więc proces liczący nigdy nie
+        wykrywał końca programu i zostawał w tle (blokował folder programu przy podmianie wersji) - czeka się na uchwyt rodzica."""
+        if os.name == 'nt':
+            try:
+                import ctypes
+                k32 = ctypes.windll.kernel32
+                k32.OpenProcess.restype = ctypes.c_void_p
+                h = k32.OpenProcess(0x00100000, False, parent)             # SYNCHRONIZE
+                if not h:
+                    return False                                           # rodzic już nie istnieje
+                try:
+                    return k32.WaitForSingleObject(ctypes.c_void_p(h), 0) != 0   # 0 = WAIT_OBJECT_0: rodzic zakończony
+                finally:
+                    k32.CloseHandle(ctypes.c_void_p(h))
+            except Exception:
+                return os.getppid() == parent
+        return os.getppid() == parent
+
     def watch():                    # program główny zniknął (zamknięty lub zawieszony i ubity): proces liczący kończy się po cichu
         import time
         while True:
-            time.sleep(2)
-            if os.getppid() != parent:
+            time.sleep(1)
+            if not alive():
                 os._exit(0)
     import threading
     threading.Thread(target=watch, name='rccad-parent-watch', daemon=True).start()
@@ -132,7 +151,7 @@ def start(wait=False):
     """Uruchamia procesy w tle (raz na cały program). wait=True czeka, aż będą gotowe (testy, autotest)."""
     global _starting
     with _lock:
-        if _pools or _starting or count() == 0:
+        if _closing or _pools or _starting or count() == 0:
             begin = None
         else:
             _starting = True
@@ -156,6 +175,9 @@ def _create():
         pools = [ProcessPoolExecutor(max_workers=1, mp_context=context, initializer=_init) for _ in range(count())]
         mesh_pool = ProcessPoolExecutor(max_workers=1, mp_context=context, initializer=_init)
         pids = {f.result(timeout=180) for f in [p.submit(_ping) for p in (*pools, mesh_pool)]}     # każdy proces wczytał bibliotekę
+        if _closing:                                   # program zamknięty w trakcie startu procesów
+            _kill([*pools, mesh_pool])
+            return
         with _lock:
             global _mesh_pool
             _pools, _mesh_pool, _ready = pools, mesh_pool, len(pids) == len(pools) + 1 > 1
@@ -174,12 +196,35 @@ def size():
     return len(_pools) if ready() else 0
 
 
-def shutdown():
-    global _pools, _ready
+_closing = False
+
+
+def _kill(pools):
+    for pool in pools:
+        for proc in list((getattr(pool, '_processes', None) or {}).values()):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            pool.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+
+
+def shutdown(final=False):
+    """Zamknięcie procesów liczących. final=True (zamykanie programu): procesy są kończone siłą - także te w trakcie liczenia,
+    bo po zamknięciu okna nic nie ma się już liczyć, a działający proces blokuje folder programu."""
+    global _pools, _ready, _closing
     global _mesh_pool
+    if final:
+        _closing = True
     with _lock:
         pools, _pools, _ready = [*_pools, *([_mesh_pool] if _mesh_pool is not None else [])], [], False
         _mesh_pool = None
+    if final:
+        _kill(pools)
+        return
     for pool in pools:
         try:
             pool.shutdown(wait=False, cancel_futures=True)
@@ -187,7 +232,11 @@ def shutdown():
             pass
 
 
-atexit.register(shutdown)
+def close():
+    shutdown(final=True)
+
+
+atexit.register(close)
 
 
 def _broken():

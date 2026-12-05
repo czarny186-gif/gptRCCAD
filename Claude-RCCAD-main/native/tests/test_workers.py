@@ -217,3 +217,21 @@ class WorkerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ShutdownTests(unittest.TestCase):
+    def test_close_kills_busy_worker_processes(self):
+        """Zamknięcie programu kończy siłą także procesy w trakcie liczenia - inaczej blokują folder programu przy podmianie wersji."""
+        with patch.dict(os.environ, {'RCCAD_WORKERS': '2'}):
+            workers.start(wait=True)
+            self.assertTrue(workers.ready())
+            procs = [p for pool in (*workers._pools, workers._mesh_pool) for p in (getattr(pool, '_processes', None) or {}).values()]
+            self.assertTrue(procs)
+            try:
+                workers.close()
+                for p in procs:
+                    p.join(10)
+                self.assertTrue(all(not p.is_alive() for p in procs))
+                self.assertFalse(workers.start())           # po zamknięciu nic nie startuje od nowa
+            finally:
+                workers._closing = False

@@ -162,7 +162,7 @@ COMBO = {
     'mixed_rule': {'alternate': 'Naprzemiennie', 'random': 'Losowo', 'rows': 'Rzędami'},
     'accuracy': {'exact': 'Dokładny B-Rep', 'optimized': 'Zoptymalizowany B-Rep', 'mesh': 'Siatkowy (STL / 3MF)'},
     'fit': {'exact': 'Dokładny rozstaw', 'auto': 'Dopasuj rozstaw do powierzchni', 'count': 'Dopasuj do liczby powtórzeń', 'center': 'Wyśrodkuj wzór',
-            'edge': 'Dopasuj do krawędzi powierzchni', 'start': 'Rozpocznij od wskazanego punktu', 'fill': 'Wypełnij całą powierzchnię',
+            'edge': 'Dopasuj do krawędzi powierzchni', 'start': 'Rozpocznij od wskazanego punktu', 'fill': 'Wypełnij całą powierzchnię (do krawędzi, bez marginesu)',
             'proportion': 'Zachowaj proporcje wzoru', 'stretch': 'Rozciągnij niezależnie w dwóch kierunkach'},
     'boundary': {'clip': 'Przycinaj elementy do granicy', 'remove': 'Usuwaj niepełne elementy', 'fit': 'Dopasuj wzór bez przecinania elementów'},
 }

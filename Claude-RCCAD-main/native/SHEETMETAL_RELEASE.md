@@ -1,3 +1,10 @@
+# RCCAD Desktop 0.5.111 — szybsza tekstura na walcu, brak procesów po zamknięciu
+
+- **Zamknięcie programu kończy wszystkie procesy liczące.** Na Windows proces liczący nie wykrywał końca programu (numer rodzica nie zmienia się po jego zamknięciu), więc zostawał w tle i blokował folder programu przy podmianie wersji. Teraz proces czeka na uchwyt rodzica, program przy zamknięciu kończy siłą także procesy w trakcie liczenia, a po zamknięciu okna proces główny kończy się od razu (bez wątków w tle).
+- **Tekstura na walcu liczy się kilka razy szybciej** (plaster miodu, 453 elementów na walcu z gwintem w środku: 52 s → 17 s). Przyczyną był boolean liczony na całej bryle: wewnętrzne ściany (gwinty) były sprawdzane z każdym elementem wzoru. Teraz wycięcie robi się na cienkiej warstwie przy powierzchni i skleja z resztą (kontrola objętości i poprawności, a w razie niezgodności wraca zwykła metoda).
+- Tryb dopasowania **„Wypełnij całą powierzchnię”** sięga krawędzi ściany (bez pasa marginesu 1 mm przy brzegach). W trybie „Dokładny rozstaw” margines dalej obowiązuje - ustaw go na 0, żeby wzór sięgał brzegu.
+- Sprawdzone na bryłach z projektu: tekst wycięty w bryle z teksturą (ok. 6 s) i fazowanie krawędzi działają poprawnie (ok. 8 s przy 2600 ścianach).
+
 # RCCAD Desktop 0.5.105 — szybszy Zwój
 
 - **Zwój liczy się kilka razy szybciej**: spiralę do operacji na bryle (Połącz / Wytnij / Wspólna) program dzieli na pojedyncze obroty zamiast jednej długiej helisy - czas rośnie teraz prawie liniowo z liczbą obrotów (pomiar: 20 obrotów 6 s → 2,2 s, 40 obrotów 21 s → 4,6 s, 10 obrotów 1,8 s → 1,2 s na wycięciu w walcu).

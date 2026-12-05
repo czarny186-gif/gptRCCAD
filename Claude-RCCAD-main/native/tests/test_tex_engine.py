@@ -93,6 +93,19 @@ class TexEngineTests(unittest.TestCase):
         x = np.unique(np.round(c[:, 0], 3))
         self.assertTrue(len(x) >= 3)
 
+    def test_fill_fit_reaches_cylinder_edges_without_margin_strip(self):
+        from rccad import vent_cut as vc
+        sh = cq.Workplane('XY').circle(15).extrude(40).val()
+        body, ref = target(sh, [15, 0, 0], [15, 0, 20])
+        zs = {}
+        for fit in ('exact', 'fill'):
+            r = te._build_once([body], recipe(body, ref, pattern='honeycomb', mode='concave', size=5.0, margin=1.0, fit=fit), exact=False)
+            B = vc._tool_boxes(r['downs'])
+            zs[fit] = (B[:, 2].min(), B[:, 5].max())
+        self.assertGreaterEqual(zs['exact'][0], .99)             # zwykły tryb zostawia margines 1 mm
+        self.assertLess(zs['fill'][0], .3)                       # „Wypełnij”: wzór sięga krawędzi
+        self.assertGreater(zs['fill'][1], 39.7)
+
     def test_step_import_roundtrip_and_regenerate(self):
         path = os.path.join(tempfile.mkdtemp(), 'in.step')
         cq.exporters.export(cq.Workplane('XY').box(40, 30, 10).edges('>Z').fillet(2), path)

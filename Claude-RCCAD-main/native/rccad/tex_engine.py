@@ -356,7 +356,7 @@ def _fit_frame(p, group, region, report, seed_origin=None):
     fit = p.get('fit', 'exact')
     fr0 = tp.Frame(cen, float(p['angle']), float(p['sx']), float(p['sy']), bool(p['mirror']))
     a, b = fr0.uv_box(lo, hi)
-    margin = float(p['margin'])
+    margin = 0.0 if fit == 'fill' else float(p['margin'])       # „Wypełnij”: wzór sięga krawędzi (bez pasa marginesu)
     size = float(p['size'])
     px0 = float(p['px']) or size
     py0 = float(p['py']) or px0
@@ -631,7 +631,7 @@ def plan(bodies, recipe, cancel=None):
             outs = vf._merge_outlines(outs)
         G.region = _region(recipe, ms[0], outs, hols, bodies)
         zones = vf._zones_for(ms[0], recipe, bodies, recipe['target'])
-        G.allowed = allowed_region(G.region, zones, max(float(p['margin']), MIN_MARGIN), float(p['margin_holes']))
+        G.allowed = allowed_region(G.region, zones, max(0.0 if p.get('fit') == 'fill' else float(p['margin']), MIN_MARGIN), float(p['margin_holes']))
         pg = dict(p)
         if p.get('origin') is not None:
             try:
@@ -1044,11 +1044,15 @@ def _build_once(bodies, recipe, cancel=None, progress=None, exact=True, pre=None
     dn_vol = _tool_volumes(downs)
     tiled_ok = False
     if ups:
-        t = vc.cut_tiled(res, ups, cancel=cancel, progress=prog, op='fuse') if len(ups) > TILE_FROM else None
+        t = vc.cut_skin(res, ups, op='fuse', cancel=cancel, progress=prog)
+        if t is None and len(ups) > TILE_FROM:
+            t = vc.cut_tiled(res, ups, cancel=cancel, progress=prog, op='fuse')
         tiled_ok = t is not None
         res = t if t is not None else vc.fuse_batches(res, ups, cancel=cancel, progress=prog)
     if downs:
-        t = vc.cut_tiled(res, downs, cancel=cancel, progress=prog) if len(downs) > TILE_FROM else None
+        t = vc.cut_skin(res, downs, cancel=cancel, progress=prog)
+        if t is None and len(downs) > TILE_FROM:
+            t = vc.cut_tiled(res, downs, cancel=cancel, progress=prog)
         tiled_ok = tiled_ok or t is not None
         res = t if t is not None else vc.cut_many(res, downs, cancel=cancel, progress=prog)
     res, rep2 = vc.check_result(res, True, unify=not (tiled_ok or len(ups) + len(downs) > 3000))

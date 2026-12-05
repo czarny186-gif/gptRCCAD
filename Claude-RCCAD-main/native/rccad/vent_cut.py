@@ -445,7 +445,21 @@ def _partition(B, idx, lo, hi, target, leaves, depth=0):
         if best is None or bal < best[0]:
             best = (bal, ax, (run[k] + a[order][k + 1]) / 2, idx[order[:k + 1]], idx[order[k + 1:]])
     if best is None:
-        leaves.append((idx, lo, hi))
+        # brak wolnego pasa (np. plaster miodu na walcu): tnij w połowie, narzędzia na granicy trafiają do obu kawałków
+        # (kawałek i tak ogranicza je pudełkiem, więc każde narzędzie wycina tylko swoją część)
+        ax = int(np.argmax((hi - lo)))
+        c = (B[idx, ax] + B[idx, ax + 3]) / 2
+        x = float(np.median(c))
+        left = idx[B[idx, ax] < x + .02]
+        right = idx[B[idx, ax + 3] > x - .02]
+        if len(left) >= len(idx) * .85 or len(right) >= len(idx) * .85 or not len(left) or not len(right):
+            leaves.append((idx, lo, hi))
+            return
+        h1, l2 = hi.copy(), lo.copy()
+        h1[ax] = x
+        l2[ax] = x
+        _partition(B, left, lo, h1, target, leaves, depth + 1)
+        _partition(B, right, l2, hi, target, leaves, depth + 1)
         return
     _b, ax, x, left, right = best
     h1, l2 = hi.copy(), lo.copy()
@@ -525,6 +539,148 @@ def cut_tiled(shape, tools, target=180, cancel=None, progress=None, op='cut'):
     if abs(_volume(res)[0] - vol) > 1e-6 * max(vol, 1.0) + 1e-6:
         return None
     _CHECKED.append(res)                                                # kawałki sprawdzone osobno; sklejenie bez zmian geometrii
+    del _CHECKED[:-8]
+    return res
+
+
+def _tool_points(tools):
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_VERTEX
+    from OCP.TopoDS import TopoDS
+    from OCP.BRep import BRep_Tool
+    pts = []
+    for t in tools:
+        e = TopExp_Explorer(t, TopAbs_VERTEX)
+        while e.More():
+            p = BRep_Tool.Pnt_s(TopoDS.Vertex_s(e.Current()))
+            pts.append((p.X(), p.Y(), p.Z()))
+            e.Next()
+    return np.array(pts)
+
+
+def _sew_skin(rest, done, O, D, r_in):
+    """Skleja resztę bryły i przeciętą warstwę zewnętrzną: ściany styku (walec o promieniu r_in) odpadają, reszta ścian jest
+    zszywana w jedną bryłę - dużo szybciej niż ogólny Fuse na całej bryle (gwinty, ściany wewnętrzne)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    sw = BRepBuilderAPI_Sewing(1e-5)
+    n_if = 0
+    for part in (rest, done):
+        e = TopExp_Explorer(part, TopAbs_FACE)
+        while e.More():
+            f = TopoDS.Face_s(e.Current())
+            a = BRepAdaptor_Surface(f)
+            skip = False
+            if a.GetType() == GeomAbs_Cylinder:
+                cy = a.Cylinder()
+                o, d = cy.Location(), cy.Axis().Direction()
+                dd = np.array([d.X(), d.Y(), d.Z()])
+                oo = np.array([o.X(), o.Y(), o.Z()]) - O
+                skip = (abs(cy.Radius() - r_in) < 1e-6 and abs(abs(dd @ D) - 1) < 1e-9
+                        and np.linalg.norm(oo - dd * (oo @ dd)) < 1e-6)
+            if skip:
+                n_if += 1
+            else:
+                sw.Add(f)
+            e.Next()
+    if not n_if:
+        return None
+    sw.Perform()
+    sh = sw.SewedShape()
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopExp import TopExp_Explorer as _E
+    ex = _E(sh, TopAbs_SHELL)
+    if not ex.More():
+        return None
+    shell = TopoDS.Shell_s(ex.Current())
+    ms = BRepBuilderAPI_MakeSolid(shell)
+    if not ms.IsDone():
+        return None
+    return ms.Solid()
+
+
+def cut_skin(shape, tools, op='cut', cancel=None, progress=None):
+    """Wiele narzędzi na ścianie walcowej: boolean liczy się na cienkiej warstwie przy powierzchni (pierścień), a nie na
+    całej bryle. Wnętrze (gwinty, kieszenie, drugi walec) nie bierze udziału w tysiącach sprawdzeń ściana-narzędzie,
+    co przyspiesza cięcie kilkukrotnie. Potem sklejenie (Glue) z resztą i kontrola objętości. Zwraca bryłę albo None."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.BOPAlgo import BOPAlgo_GlueShift
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    from OCP.TopTools import TopTools_ListOfShape
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.gp import gp_Ax2, gp_Pnt, gp_Dir
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from .enclosure import _volume, is_valid, _CHECKED
+    flat = []
+    for t in tools:
+        flat += t if isinstance(t, list) else [t]
+    if len(flat) < 40:
+        return None
+    P = _tool_points(flat)
+    if not len(P):
+        return None
+    best = None
+    e = TopExp_Explorer(shape, TopAbs_FACE)
+    while e.More():
+        a = BRepAdaptor_Surface(TopoDS.Face_s(e.Current()))
+        if a.GetType() == GeomAbs_Cylinder:
+            cy = a.Cylinder()
+            o, d = cy.Location(), cy.Axis().Direction()
+            O = np.array([o.X(), o.Y(), o.Z()])
+            D = np.array([d.X(), d.Y(), d.Z()])
+            q = P - O
+            rad = np.linalg.norm(q - np.outer(q @ D, D), axis=1)
+            R = cy.Radius()
+            near = int((np.abs(rad - R) < max(3.0, .15 * R)).sum())
+            if best is None or near > best[0]:
+                best = (near, O, D, R, rad)
+        e.Next()
+    if best is None or best[0] < .9 * len(P):
+        return None
+    _n, O, D, R, rad = best
+    r_in = float(rad.min()) - .4
+    r_out = float(rad.max()) + .6
+    if r_in < .5 * R or r_in <= 0 or r_out <= r_in:
+        return None
+    bb = Bnd_Box()
+    BRepBndLib.Add_s(shape, bb, False)
+    g = np.array(bb.Get())
+    ext = float(np.linalg.norm(g[3:] - g[:3])) + 2.0
+    z0 = O - D * ext
+    ax = gp_Ax2(gp_Pnt(*map(float, z0)), gp_Dir(*map(float, D)))
+    big = BRepPrimAPI_MakeCylinder(ax, float(r_out), float(2 * ext)).Shape()
+    small = BRepPrimAPI_MakeCylinder(ax, float(r_in), float(2 * ext)).Shape()
+    ring = BRepAlgoAPI_Cut(big, small)
+    if not ring.IsDone():
+        return None
+    ring = ring.Shape()
+    skin = BRepAlgoAPI_Common(shape, ring)
+    rest = BRepAlgoAPI_Cut(shape, ring)
+    if not skin.IsDone() or not rest.IsDone():
+        return None
+    skin, rest = skin.Shape(), rest.Shape()
+    if cancel is not None and cancel():
+        raise kernel.CadError('Wycinanie przerwane - model bez zmian.')
+    done = (cut_many if op == 'cut' else fuse_batches)(skin, flat, cancel=cancel, progress=progress)
+    if not is_valid(done):
+        return None
+    res = _sew_skin(rest, done, O, D, r_in)
+    if res is None:
+        return None
+    want = _volume(rest)[0] + _volume(done)[0]
+    if abs(_volume(res)[0] - want) > 1e-6 * max(want, 1.0) + 1e-6 or not is_valid(res):
+        return None
+    _CHECKED.append(res)
     del _CHECKED[:-8]
     return res
 
