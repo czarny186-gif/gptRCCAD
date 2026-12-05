@@ -1734,3 +1734,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.107
 - Zawieszenie/wyłączenie przy wycinaniu (wyciągnięcie) po chwili bezczynności: wątek „przygotowania historii w tle" (`_warm_history`) kopiował kształty bryły do procesów liczących (do 30 s), gdy podgląd wyciągnięcia liczył boolean na tych samych bryłach (błąd sterty 0xc0000374 w `work`). Teraz zadanie w tle kopiuje kształty tylko, gdy nie trwa żadne zadanie pierwszoplanowe i od ostatniego ruchu myszy minęła sekunda; start zadania pierwszoplanowego czeka na kopię w toku.
+
+## 0.5.108
+- Prawdziwe gwinty (eksport STL/STEP, „zamień na rzeczywisty"): zakończenia zwojów na wolnych końcach (czoło śruby, wlot otworu/nakrętki) mają fazę ~45° od średnicy dna do wierzchołka - zęby zbiegają do zera zamiast kończyć się ostrym, pełnym zębem, co ułatwia wkręcanie i nakręcanie. Koniec gwintu przy kołnierzu / dnie otworu nie jest fazowany (naturalny wybieg).

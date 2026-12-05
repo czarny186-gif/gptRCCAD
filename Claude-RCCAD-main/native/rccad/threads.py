@@ -470,6 +470,50 @@ def _profile(thread):
     return r_root, r_crest, w_root, w_crest
 
 
+def _lead_in(ridge, thread, r_root, r_crest, length, free_lo, free_hi):
+    """Naturalne zakończenia gwintu na wolnych końcach: fazowanie ~45° od średnicy dna do wierzchołka zwoju (jak w prawdziwej
+    śrubie i nakrętce), żeby gwint łatwo się zaczynał i nie miał ostrego, pełnego zęba na czole. ridge: układ osi Z, 0..length."""
+    import cadquery as cq
+    depth = abs(r_crest - r_root)
+    run = min(max(depth * 1.2, thread['pitch'] * .35), length / 3)
+    if run <= 1e-3 or not (free_lo or free_hi):
+        return ridge
+    z0 = 0.0 if free_lo else -1.0
+    z1 = length if free_hi else length + 1.0
+    try:
+        if thread['internal']:
+            # nakrętka: pogłębienie stożkowe na wolnych końcach usuwa zęby przy czole
+            out = ridge
+            for lo, hi in ((free_lo, False), (free_hi, True)):
+                if not lo and not hi:
+                    continue
+                pts = ([(0, length + 1), (r_root, length + 1), (r_root, length), (r_crest, length - run), (0, length - run)] if hi else
+                       [(0, -1), (r_root, -1), (r_root, 0), (r_crest, run), (0, run)])
+                cone = cq.Workplane('XZ').polyline(pts).close().revolve(360, (0, 0, 0), (0, 1, 0)).val()
+                out = out.cut(cone)
+            return out
+        # śruba: zęby ograniczone stożkiem, który na czole schodzi do średnicy dna
+        extra = .3                              # obwiednia wystaje ponad wierzchołek zwoju (bez powierzchni pokrywających się)
+        grow = extra * run / depth
+        pts = [(0, z0)]
+        pts += [(r_root, z0), (r_crest + extra, z0 + run + grow)] if free_lo else [(r_crest + extra, z0)]
+        pts += [(r_crest + extra, z1 - run - grow), (r_root, z1)] if free_hi else [(r_crest + extra, z1)]
+        pts += [(0, z1)]
+        env = cq.Workplane('XZ').polyline(pts).close().revolve(360, (0, 0, 0), (0, 1, 0)).val()
+        return ridge.intersect(env)
+    except Exception:
+        return ridge
+
+
+def _free_end(shape, point):
+    """Czy punkt na osi tuż za końcem gwintu leży poza bryłą (wolny koniec: czoło śruby, wlot otworu)."""
+    import cadquery as cq
+    try:
+        return not shape.isInside(cq.Vector(*point), 1e-4)
+    except Exception:
+        return False
+
+
 def real_shape(shape, threads):
     """Bryła z prawdziwymi zwojami w miejscu gwintów kosmetycznych (rdzeń do średnicy dna, potem zwoje)."""
     import cadquery as cq
@@ -482,6 +526,8 @@ def real_shape(shape, threads):
         axis = np.asarray(thread['axis'], float)
         axis = axis / np.linalg.norm(axis)
         base = np.asarray(thread['origin'], float) + axis * float(thread['start'])
+        free_lo = _free_end(shape, base - axis * .05)
+        free_hi = _free_end(shape, base + axis * (length + .05))
         # rdzeń: otwór poszerzony do średnicy nominalnej / wałek ztoczony do rdzenia - na długości gwintu
         if thread['internal']:
             hollow = cq.Solid.makeCylinder(r_root - OVERLAP, length, cq.Vector(*base), cq.Vector(*axis))
@@ -497,6 +543,7 @@ def real_shape(shape, threads):
         for k in range(starts):                  # gwint wielozwojny: kolejne zwoje obrócone o 360°/n, skok linii = skok × n
             ridge = _ridge(thread['pitch'] * starts, length - w_root, r_root, r_crest, w_root, w_crest, thread.get('hand', 'right') == 'left')
             ridge = ridge.translate((0, 0, w_root / 2)).rotate(cq.Vector(0, 0, 0), cq.Vector(0, 0, 1), 360.0 * k / starts)
+            ridge = _lead_in(ridge, thread, r_root, r_crest, length, free_lo, free_hi)
             ridges.append(kernel.transformed(ridge, rotation, base))
         shape = kernel.boolean('union', shape, ridges)
     return shape

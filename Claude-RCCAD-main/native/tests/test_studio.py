@@ -8756,6 +8756,30 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(seen, [True, False])
         self.assertFalse(jobs.foreground_active())
 
+    def test_real_threads_have_lead_in_chamfer_on_free_ends(self):
+        import numpy as np
+        import cadquery as cq
+        from rccad import threads as th
+
+        def radii(shape, z, pick):
+            v, _ = shape.tessellate(0.02, 0.3)
+            v = np.array([x.toTuple() for x in v])
+            r = np.hypot(v[:, 0], v[:, 1])
+            r = r[(abs(v[:, 2] - z) < .15) & (r < (5.6 if pick is np.max else 7))]
+            return float(pick(r))
+        bolt = cq.Workplane('XY').circle(5).extrude(30).val()
+        info = th.cylinders(bolt)[0]
+        out = th.real_shape(bolt, [th.make_thread(info, 'M', 'M10', 'right', info['t0'], info['t1'])])
+        self.assertTrue(out.isValid())
+        self.assertLess(radii(out, .0, np.max), 4.5)       # czoło śruby: zęby zbiegają do średnicy dna
+        self.assertGreater(radii(out, 15, np.max), 4.95)   # w środku pełny zwój
+        nut = cq.Workplane('XY').polygon(6, 20).extrude(10).faces('>Z').workplane().hole(8.5).val()
+        info = [x for x in th.cylinders(nut) if x['internal']][0]
+        out = th.real_shape(nut, [th.make_thread(info, 'M', 'M10', 'right', info['t0'], info['t1'])])
+        self.assertTrue(out.isValid())
+        self.assertGreater(radii(out, .0, np.min), 4.7)    # wlot nakrętki: pogłębienie bez zębów
+        self.assertLess(radii(out, 5, np.min), 4.3)
+
 def th_cyl_radius(shape):
     from rccad import threads
     return threads.cylinders(shape)[0]['radius']
