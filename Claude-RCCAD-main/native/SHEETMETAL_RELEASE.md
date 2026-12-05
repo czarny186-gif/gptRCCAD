@@ -1762,3 +1762,7 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.110
 - Zawieszenie i zamknięcie programu po wyciągnięciu / wycięciu: argumenty zadań dla procesów liczących są teraz serializowane od razu w wątku wołającym (pod blokadą OCC, na prywatnych kopiach kształtów), a nie w wątku kolejki multiprocessing (`_feed`), który mógł czytać kształty okna w tym samym czasie, gdy okno je siatkowało / zmieniało (błąd sterty 0xc0000374). Obejmuje to także kształty ukryte w obiektach (np. bryły) - wcześniej kopiowane były tylko kształty w krotkach, listach, słownikach i `functools.partial`.
+
+## 0.5.114
+- Przekładnie → nowe narzędzie „Układy przekładni”: planetarna (słońce, 2-8 satelitów, koło koronowe, nośnik z osiami; kontrola warunku składania i przełożenia), koło z zębatką (prawdziwe zęby, także skośne), para jodełkowa (opcjonalny rowek środkowy), para stożkowa (zęby proste, osie 90°, przybliżenie Tredgolda) oraz ślimak ze ślimacznicą (prawdziwy zwój, 1-6 zwojów, ślimacznica przycięta ślimakiem; ostrzeżenie o samohamowności). Krok historii „Układ przekładni”, edycja dwuklikiem, podgląd B-Rep w tle.
+- Ograniczenia: koła stożkowe to przybliżenie Tredgolda (nie dokładna geometria sferyczna); ślimacznica nie ma gardzieli, jej zęby powstają przez przycięcie ślimakiem; układy nie mają jeszcze symulacji obrotu (Symulacja przekładni działa na parach z generatora).

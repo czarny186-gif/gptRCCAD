@@ -3336,6 +3336,28 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(w.mode,'gear');self.assertEqual(w.gear_params().teeth,26)
             w.cancel_gear();self.wait()
 
+    def test_gear_system_tool_kinds_apply_and_edit(self):
+        """Układy przekładni: przełączanie rodzaju pokazuje właściwe pola, warunek składania planetarnej, Zastosuj - krok
+        'gear_system' z kilkoma częściami w jednej grupie."""
+        import rccad.studio as st
+        w=self.w
+        self.assertIn('gearsys',TABS['Przekładnie']);self.assertIn('gearsys',st.FAVORITE_TOOLS)
+        w.tools['gearsys'].click();self.preview()
+        self.assertEqual(w.mode,'gearsys');self.assertTrue(w.gearsys_panel.isVisible())
+        self.assertTrue(w.gy_rows['z_sun'][0].isVisible());self.assertFalse(w.gy_rows['starts'][0].isVisible())
+        w.gy_fields['planets'].setValue(5);self.assertIn('Warunek składania',w.gy_status.text());self.assertFalse(w.gy_apply_btn.isEnabled())
+        w.gy_fields['planets'].setValue(4)
+        w.gy_kind.setCurrentIndex(w.gy_kind.findData('worm'))
+        self.assertTrue(w.gy_rows['starts'][0].isVisible());self.assertFalse(w.gy_rows['z_sun'][0].isVisible())
+        self.assertIn('Kąt wzniosu',w.gy_info.text())
+        w.set_gearsys_params(dict(kind='planetary',z_sun=18,z_planet=15,planets=3,width=8))
+        steps=w.document.history_length
+        w.apply_gearsys();self.wait()
+        self.assertIsNone(w.mode);self.assertEqual(w.document.history_length,steps+1)
+        self.assertEqual(w.document.info['op']['type'],'gear_system')
+        parts=[b for b in w.document.bodies if (b.meta or {}).get('gear_system')]
+        self.assertGreaterEqual(len(parts),5);self.assertEqual(len({b.folder for b in parts}),1)
+
     def test_gear_pair_tool_dependent_fields_apply_and_edit(self):
         """Para kół walcowych (etap 6): pola zależne (przełożenie / liczba zębów, kierunek koła 2), kontrola na bieżąco,
         Zastosuj - dwa koła w zazębieniu (krok 'gear_pair'), dwuklik w koło pary - edycja kroku, przebudowa obu kół."""
@@ -3389,7 +3411,7 @@ class StudioTests(unittest.TestCase):
         from rccad import history as hist
         from rccad.gears import occ
         w=self.w
-        self.assertEqual(TABS['Przekładnie'],['gear','gearpair','gearsim'])
+        self.assertEqual(TABS['Przekładnie'],['gear','gearpair','gearsys','gearsim'])
         w.tools['gearpair'].click()
         w.set_gearpair_params(dict(kind='external',teeth1=20,teeth2=40,module=2,width=10,backlash=.1))
         w.apply_gearpair();self.wait()

@@ -410,6 +410,43 @@ def _gear_path(cx, cy, root, tip, z, phase=0.0):
     return path
 
 
+def _draw_gearsys(p, kind, ink, acc, soft, pen):
+    """Układy przekładni: planetarna (słońce, satelity, wieniec), zębatka z kołem, jodełkowa, stożkowa, ślimakowa."""
+    p.setBrush(soft); p.setPen(pen(ink, 2.2))
+    if kind in ('sys', 'sys_planetary'):
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(24, 24), 19.5, 19.5)
+        p.drawPath(_gear_path(24, 24, 20, 18, 16))
+        p.setBrush(soft); p.drawPath(_gear_path(24, 24, 6.5, 9, 8))
+        p.setBrush(QColor(acc) if kind == 'sys' else soft)
+        for k in range(3):
+            a = math.radians(90 + 120 * k)
+            p.drawPath(_gear_path(24 + 10.5 * math.cos(a), 24 + 10.5 * math.sin(a), 3.4, 5.4, 7))
+    elif kind == 'sys_rack':
+        p.setBrush(soft)
+        p.drawPath(_gear_path(24, 17, 8, 11.5, 10, .3))
+        p.drawRect(QRectF(5, 33, 38, 7))
+        for x in range(7, 43, 5):
+            p.drawPolygon(QPolygonF([QPointF(x, 33), QPointF(x + 1, 29), QPointF(x + 3, 29), QPointF(x + 4, 33)]))
+        p.setPen(pen(acc, 2.4)); p.drawLine(QPointF(8, 45), QPointF(18, 45)); p.drawPolyline(QPolygonF([QPointF(15, 42), QPointF(18, 45), QPointF(15, 48)]))
+    elif kind == 'sys_herringbone':
+        p.drawRect(QRectF(5, 9, 18, 30)); p.drawRect(QRectF(25, 9, 18, 30))
+        p.setPen(pen(acc, 2.3))
+        for x0 in (5, 25):
+            for y in (13, 20, 27, 34):
+                p.drawPolyline(QPolygonF([QPointF(x0 + 1, y + 2), QPointF(x0 + 9, y - 3), QPointF(x0 + 17, y + 2)]))
+    elif kind == 'sys_bevel':
+        p.drawPolygon(QPolygonF([QPointF(8, 20), QPointF(24, 36), QPointF(8, 44), QPointF(2, 30)]))
+        p.setBrush(QColor(acc) if kind == 'sys_bevel' else soft)
+        p.drawPolygon(QPolygonF([QPointF(26, 8), QPointF(44, 24), QPointF(26, 36), QPointF(22, 22)]))
+    elif kind == 'sys_worm':
+        p.drawRect(QRectF(5, 10, 38, 12))
+        p.setPen(pen(acc, 2.4))
+        for x in range(9, 42, 6):
+            p.drawLine(QPointF(x, 10), QPointF(x + 3, 22))
+        p.setBrush(soft); p.setPen(pen(ink, 2.2)); p.drawPath(_gear_path(24, 39, 7, 9.5, 14))
+
+
 def _draw_gear(p, kind, ink, acc, soft, pen):
     """Koła walcowe: narzędzie / nagłówek (koło z otworem i osią), rodzaje uzębienia (przód koła + pasek zębów prostych
     albo skośnych z boku), kierunek skrętu, uzębienie (zbliżenie zębów) i korpus (otwór i piasta)."""
@@ -682,6 +719,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
                        'gp_ext': 'gp_ext', 'gp_int': 'gp_int', 'gp_byteeth': 'byteeth', 'gp_byratio': 'byratio',
                        'x_gearsim': 'sim', 'gs_ccw': 'ccw', 'gs_cw': 'cw'}.get(kind, kind[3:]),
                    INK, ORANGE, QColor(BLUE_SOFT), pen)
+    elif kind == 'x_gearsys' or kind.startswith('sys_'):
+        _draw_gearsys(p, 'sys' if kind == 'x_gearsys' else kind, INK, ORANGE, QColor(BLUE_SOFT), pen)
     elif kind in ('x_link', 'lk_join', 'lk_split'):
         _draw_link(p, INK, ORANGE, QColor(BLUE_SOFT), pen, 'split' if kind == 'lk_split' else None)
     elif kind=='x_section':
@@ -1425,6 +1464,8 @@ def pixmap(kind: str, size: int = 38, scale: int = 2) -> QPixmap:
             _draw_gear(p, 'pair', ink, acc, soft, pen)
         elif name == 'gearsim':
             _draw_gear(p, 'sim', ink, acc, soft, pen)
+        elif name == 'gearsys':
+            _draw_gearsys(p, 'sys', ink, acc, soft, pen)
         elif name == 'link':
             _draw_link(p, ink, acc, soft, pen)
         elif name == 'color':
