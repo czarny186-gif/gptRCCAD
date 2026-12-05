@@ -212,8 +212,9 @@ class MeshQueueTests(unittest.TestCase):
                 return self.shape, None
 
         class Pool:
-            def submit(self, _function, shape, *_args):
-                future = Future(shape)
+            def submit(self, _call, _function, blob, *_args):          # zadanie idzie jako (_call_packed, funkcja, zserializowane argumenty)
+                import pickle
+                future = Future(pickle.loads(blob)[0])
                 queue_sizes.append(len(active))
                 return future
 
