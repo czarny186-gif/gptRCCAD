@@ -163,3 +163,14 @@ class LocatedCircleOffsetTests(unittest.TestCase):
                 if hi - lo > 1e-6:
                     self.assertGreater(lo - lo2, 1.0)
                     self.assertGreater(hi2 - hi, 1.0)                              # ofset otacza kształt, nie leży obok
+
+
+class JoinedTextEnvelopeTests(unittest.TestCase):
+    def test_letters_offset_far_enough_give_one_outline(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        wires = cq.Workplane('XY').text('Tekst', 15, 0.1).faces('>Z').wires().vals()
+        joined = kernel.compound(wires)
+        out = kernel.sketch_offset(joined, frame, 3)
+        self.assertEqual(len([w for w in out if w.IsClosed()]), 1)               # jeden wspólny obrys całego napisu
+        a, b = joined.BoundingBox(), kernel.compound(out).BoundingBox()
+        self.assertTrue(2.9 < a.xmin - b.xmin < 4.5 and 2.9 < b.xmax - a.xmax < 4.5)

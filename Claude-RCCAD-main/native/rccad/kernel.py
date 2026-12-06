@@ -4456,6 +4456,7 @@ def _region_offset(closed, d):
     """Ofset całych obszarów: zewnętrzny obrys rośnie, otwory (wnętrza liter, okręgi w kształcie) maleją, a zachodzące kształty
     są odsuwane jako jedna całość. d > 0 - na zewnątrz materiału."""
     out = []
+    groups = []
     for face in _regions_of(closed):
         size = max(face.BoundingBox().DiagonalLength, 1e-3)
         probe = min(1.0, size * .02)
@@ -4468,8 +4469,30 @@ def _region_offset(closed, d):
         res = _face_offset_wires(face, sign * d)
         if not res:
             raise CadError(f"Ofset {abs(d):g} mm do wewnątrz jest większy niż sam kształt." if d < 0 else "Nie udało się odsunąć kształtu.")
+        groups.append(res)
         out.extend(res)
-    return out
+    return _merge_offsets(groups) if d > 0 and len(groups) > 1 else out
+
+
+def _merge_offsets(groups):
+    """Odsunięte na zewnątrz obszary (np. litery napisu), które się stykają albo nakładają, dają jeden wspólny obrys; rozłączne zostają osobne."""
+    flat = [w for g in groups for w in g]
+    try:
+        faces = []
+        for g in groups:
+            g = sorted(g, key=lambda w: -_wire_area(w))
+            faces.append(cq.Face.makeFromWires(g[0], g[1:]))
+        n0 = np.array(faces[0].normalAt().toTuple(), float)
+        same = [f if float(np.dot(np.array(f.normalAt().toTuple(), float), n0)) > 0 else cq.Face(f.wrapped.Reversed()) for f in faces]
+        merged = [f for f in same[0].fuse(*same[1:]).clean().Faces() if abs(f.Area()) > 1e-9]
+        if not merged or abs(sum(f.Area() for f in merged)) < .999 * max(abs(f.Area()) for f in same):
+            return flat
+        out = []
+        for f in merged:
+            out += [f.outerWire(), *f.innerWires()]
+        return out
+    except Exception:
+        return flat
 
 
 def _sketch_offset_xy(shape, d):
