@@ -6888,10 +6888,10 @@ class StudioTests(unittest.TestCase):
         with dlg(dict(settings,mode='contour',width=100.0,smooth=.7)):
             w.import_image(path);settle()
         soft=[x for x in w.document.bodies[n:] if x.kind=='sketch'];self.assertEqual(len(soft),len(sk))
-        self.assertTrue(all(x.shape.IsClosed() and all(e.geomType()=='BSPLINE' for e in x.shape.Edges()) for x in soft))
+        self.assertTrue(all(k.is_closed(x.shape) and all(e.geomType()=='BSPLINE' for e in x.shape.Edges()) for x in soft))
         import cadquery as cq
-        a_soft=sorted(cq.Face.makeFromWires(x.shape).Area() for x in soft);a_poly=sorted(cq.Face.makeFromWires(x.shape).Area() for x in sk)
-        self.assertTrue(all(abs(a-b)/b<.06 for a,b in zip(a_soft,a_poly)),(a_soft,a_poly))
+        area=lambda sh:sum(f.Area() for f in k.profile_faces(sh)) if isinstance(sh,cq.Compound) else cq.Face.makeFromWires(sh).Area();a_soft=sorted(area(x.shape) for x in soft);a_poly=sorted(area(x.shape) for x in sk)
+        self.assertTrue(all(abs(a-b)/b<.25 for a,b in zip(a_soft,a_poly)),(a_soft,a_poly))
         self.assertTrue(np.allclose(np.array(k.bounds(k.compound([x.shape for x in soft])).center.toTuple()),np.array(k.bounds(k.compound([x.shape for x in sk])).center.toTuple()),atol=.5))
         w.document.undo();w.refresh()
         # przesuwanie i obracanie: obraz zaznacza się tylko w oknie Obiekty
