@@ -295,10 +295,34 @@ class Frame:
         return q.min(0), q.max(0)
 
 
+_LAT = []
+
+
+def lattice_steps(p):
+    """Rzeczywiste kroki siatki wzoru (dx, dy, przesunięcie co drugiego rzędu w %) przy bieżących px / py: sześciokąty mają kroki 0,87 i 0,75
+    wielkości, trójkąty 0,87... - dopasowanie do powierzchni musi liczyć powtórzenia z tych kroków, nie z „rozstawu” px × py."""
+    _LAT.clear()
+    try:
+        generate(dict(p), Frame((0, 0), 0.0, 1.0, 1.0, False), np.array([-1.0, -1.0]), np.array([1.0, 1.0]))
+    except Exception:
+        pass
+    out = _LAT[0] if _LAT else None
+    _LAT.clear()
+    return out
+
+
+def half_extent(p):
+    """Połowa wymiaru elementu wzoru wzdłuż v (do ułożenia skrajnych rzędów równo z krawędzią): sześciokąt ma wierzchołek u góry."""
+    if p.get('pattern') == 'honeycomb':
+        return max(fnum(p, 'size'), .5) / 2
+    return None
+
+
 def lattice(frame, lo, hi, dx, dy, shift_row=0.0, centered=True, extra=1):
     """Węzły siatki w układzie wzoru pokrywające prostokąt lo-hi: tablice (i, j, u, v)."""
     a, b = frame.uv_box(lo, hi)
     dx, dy = max(abs(dx), 1e-3), max(abs(dy), 1e-3)
+    _LAT.append((dx, dy, float(shift_row)))
     i0, i1 = int(math.floor(a[0] / dx)) - extra, int(math.ceil(b[0] / dx)) + extra
     j0, j1 = int(math.floor(a[1] / dy)) - extra, int(math.ceil(b[1] / dy)) + extra
     I, J = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing='ij')

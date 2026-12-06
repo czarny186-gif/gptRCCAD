@@ -78,3 +78,12 @@ class CutDirectionTests(unittest.TestCase):
         out = hist.run_extrude(bodies, dict(mode='cut', dir='one', d1=-500, d2=0, profiles=[dict(k='sketch', id='s')] if False else [dict(k='sketch', id=sketch.id)]))
         solid = [b for b in out if b.kind == 'solid']
         self.assertAlmostEqual(sum(b.shape.Volume() for b in solid), 48000 - 400 * 10, 2)
+
+
+class ClockwiseProfileTests(unittest.TestCase):
+    def test_clockwise_profile_extrudes_to_positive_solid(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        for pts in ([(0, 0), (10, 0), (10, 10), (0, 10)], [(0, 0), (0, 10), (10, 10), (10, 0)]):      # przeciwnie / zgodnie z ruchem wskazówek
+            wire = kernel.polyline(frame, pts, closed=True)
+            solid = kernel.extrude(wire, frame, 5.0)
+            self.assertAlmostEqual(solid.Volume(), 500.0, 3)

@@ -385,11 +385,23 @@ def mesh_deferred():
     return getattr(_defer, 'depth', 0) > 0
 
 
+def _flip_inside_out(shape):
+    """Bryły o ujemnej objętości (odwrócona orientacja powłoki) po odwróceniu orientacji; reszta bez zmian."""
+    def fix(sol):
+        return cq.Solid(sol.wrapped.Reversed()) if sol.Volume() < 0 else sol
+    solids = [fix(x) for x in shape.Solids()]
+    if len(solids) == 1 and isinstance(shape, cq.Solid):
+        return solids[0]
+    return cq.Compound.makeCompound(solids)
+
+
 def valid(shape, solid=True):
     if shape is not None and not shape.wrapped.IsNull() and not solid and is_triangle_mesh(shape):
         return shape            # siatka z pliku STL: same trójkąty, bez powierzchni do sprawdzania
     if shape is None or shape.wrapped.IsNull() or not is_valid(shape):
         raise CadError("Nie udało się utworzyć poprawnej geometrii. Model pozostaje bez zmian.")
+    if solid and shape.Solids() and shape.Volume() < -1e-8:
+        shape = _flip_inside_out(shape)         # profil o odwrotnym kierunku obiegu daje bryłę „na lewą stronę” (ujemna objętość)
     if solid and (not shape.Solids() or shape.Volume() <= 1e-8):
         raise CadError("Operacja nie utworzyła zamkniętej bryły. Sprawdź położenie i wymiary.")
     return shape

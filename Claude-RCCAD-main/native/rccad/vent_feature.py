@@ -190,6 +190,15 @@ def plan(bodies, recipe, cancel=None):
                 n = max(1, round(per / px))
                 p['px'] = per / n
                 report.append(('ok', f'Zawijanie: rozstaw {p["px"]:.2f} mm ({n} otworów na obwodzie) - wzór ciągły na styku.'))
+            try:       # regularny układ dopasowany do prostokątnego obszaru: równo przy marginesie / krawędzi, na walcu bez przerwy na szwie
+                m0 = ms[0]
+                closed = len(ms) == 1 and getattr(m0, 'kind', '') == 'cylinder' and getattr(m0, 'mode', '') == 'unwrap' and m0._closed()
+                per = 2 * np.pi * m0.R if closed and float(p['margin']) <= 1e-9 else 0.0
+                p, note = vl.fit_grid(p, reg, per)
+                if note:
+                    report.append(('ok', note))
+            except Exception:
+                pass
             holes, rep, st, used = vl.generate(p, reg, zones, cancel)
             report += rep
             plans.append(dict(group=gi, area=ai, mappers=ms, T=Ts, region=reg, zones=zones, holes=holes, stats=st, params=used))

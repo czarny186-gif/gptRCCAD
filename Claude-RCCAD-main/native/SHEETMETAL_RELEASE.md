@@ -1773,3 +1773,8 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.116
 - Wycięcie w jedną stronę: gdy narzędzie mija bryłę albo niczego nie zabiera (np. szkic obrysu leży pod / nad bryłą, a wycięcie idzie w przeciwną stronę), program wycina w stronę bryły zamiast pokazywać „Nie ma bryły, z którą można wykonać tę operację” albo nic nie robić.
+
+## 0.5.117
+- Wzór dopasowany do powierzchni (tekstura, generator pojemników, wentylacja): plaster miodu liczył powtórzenia z rozstawu kwadratowego, a jego prawdziwe kroki to 0,87 i 0,75 wielkości - przez to wzór nie zgadzał się na szwie walca ani przy krawędziach. Teraz liczba kolumn na obwodzie jest całkowita (bez przerwy na szwie), skrajne rzędy leżą równo przy marginesie (także przy marginesie 0), a sześciokąty zostają foremne. Margines nie jest mniejszy niż 0,1 mm (elementy nie dotykają krawędzi).
+- Wentylacja: regularny układ w prostokątnym obszarze (płaska ściana albo pełny walec) jest dopasowywany do marginesu / krawędzi, a na walcu z marginesem 0 - do obwodu; rozstaw nie spada poniżej mostka.
+- Wyciąganie obrysów konturów obrazu: kontury o odwrotnym kierunku obiegu dawały „Operacja nie utworzyła zamkniętej bryły” - bryła o ujemnej objętości jest teraz odwracana.

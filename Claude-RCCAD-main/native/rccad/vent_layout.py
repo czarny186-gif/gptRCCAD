@@ -153,6 +153,72 @@ def spacing(p, kind_size):
     return px, py
 
 
+GRID_LAYOUTS = ('rect', 'square', 'offset_h', 'triangular', 'hexagonal', 'mirror', 'alternating')
+
+
+def fit_grid(p, region, periodic=0.0):
+    """Dopasowanie regularnego układu do prostokątnego obszaru: skrajne otwory leżą równo przy marginesie (przy marginesie 0 - przy krawędzi),
+    a na walcu (periodic = obwód) liczba kolumn jest całkowita, więc wzór łączy się na szwie. Rozstaw zmienia się tylko o ułamek kroku.
+    Zwraca (parametry, opis albo None). Nie rusza układów niregularnych, ręcznie podanych wierszy / kolumn, obróconych i skalowanych."""
+    if (p.get('generator') or p.get('layout') not in GRID_LAYOUTS or p.get('fill', 'A') != 'A' or int(p['rows']) or int(p['cols'])
+            or abs(float(p['angle'])) > 1e-9 or abs(float(p['scale']) - 1) > 1e-9 or p.get('mixed') or p.get('gradients')):
+        return p, None
+    lo, hi = region.lo, region.hi
+    if region.holes or abs(region.area() - float(np.prod(hi - lo))) > .02 * float(np.prod(hi - lo)):
+        return p, None                                                  # obszar nie jest prostokątem - nie ma krawędzi do dopasowania
+    bw, bh = _extent(_mix(p) if _mix(p) else [dict(kind=p['kind'], w=float(p['w']), h=float(p['h']), angle=0.0, params=_shape_params(p))], p)
+    px0, py0 = spacing(p, (bw, bh))
+    lay, m = p['layout'], max(float(p['margin']), 0.0) + 1e-2           # otwór styczny do brzegu obszaru jest odrzucany - minimalny luz
+    tied = lay in ('square', 'triangular', 'hexagonal')                  # rozstaw pionowy wynika z poziomego
+    ky = {'square': 1.0, 'triangular': math.sqrt(3) / 2, 'hexagonal': math.sqrt(3) / 2}.get(lay, 0.0)
+    H = float(hi[1] - lo[1]) - 2 * m - bh
+    W = float(hi[0] - lo[0]) - (0.0 if periodic else 2 * m + bw)
+    if H < 0 or (not periodic and W < 0):
+        return p, None
+
+    def cols(n):
+        return (periodic / n) if periodic else (W / (n - 1) if n > 1 else px0)
+
+    n0 = max(1, int(round(periodic / px0))) if periodic else max(1, int(round(W / px0)) + 1)
+    best = None
+    br = float(p['bridge'])
+    min_x, min_y = min(px0, bw + br), min(py0, bh + br)                  # dopasowanie nie może zbliżyć otworów poniżej mostka
+    for n in range(max(1, n0 - (3 if tied else 1)), n0 + (4 if tied else 2)):
+        sx = cols(n)
+        sy = sx * ky if tied else py0
+        if sx < min_x - 1e-9:
+            continue
+        rows = max(1, int(round(H / sy)) + 1) if H > 0 else 1
+        while rows > 1 and H / (rows - 1) < (min_x * ky if tied else min_y) - 1e-9:
+            rows -= 1
+        sy_fit = H / (rows - 1) if rows > 1 else sy
+        err = abs(sy_fit / sy - 1) if tied else 0.0
+        score = err + .02 * abs(n - n0)
+        if best is None or score < best[0]:
+            best = (score, n, sx, sy_fit, rows)
+    if best is None:
+        return p, None
+    _s, n, sx, sy, rows = best
+    out = dict(p, px=sx, py=(sx * ky if tied else sy), link=False if not tied else p.get('link'))
+    if tied and rows > 1 and ky:
+        out['px'] = sy / ky                                         # rozstaw poziomy dopasowany do pionowego (foremna siatka)
+        if periodic:
+            n = max(1, int(round(periodic / out['px'])))
+            out['px'] = periodic / n
+    c = region.centroid()
+    sx_f = float(out['px'])
+    sy_f = sx_f * ky if tied else float(out['py'])
+    R = float(np.linalg.norm(hi - lo)) / 2 + max(sx_f, float(out['py'])) * 2          # jak w lattice(): parzystość liczby węzłów decyduje o fazie siatki
+    nx_l, ny_l = int(2 * R / sx_f) + 3, int(2 * R / sy_f) + 3
+    px_phase = 0.0 if (nx_l - n) % 2 == 0 else sx_f / 2
+    py_phase = 0.0 if (ny_l - rows) % 2 == 0 else sy_f / 2
+    out['ox'] = float(p['ox']) + (px_phase if periodic else float((lo[0] + hi[0]) / 2 - c[0]) + px_phase)
+    out['oy'] = float(p['oy']) + float((lo[1] + hi[1]) / 2 - c[1]) + py_phase
+    note = (f'Dopasowanie układu: {n} kolumn × {rows} rzędów, rozstaw {out["px"]:.3g} mm' + (' - wzór ciągły na szwie walca.' if periodic else
+            ', skrajne otwory przy marginesie.'))
+    return out, note
+
+
 def lattice(p, region, size, sp):
     """Środki otworów układu (współrzędne dziedziny) z kluczami i kątem własnym otworu."""
     lay = p['layout']

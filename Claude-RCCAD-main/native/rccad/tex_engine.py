@@ -356,7 +356,7 @@ def _fit_frame(p, group, region, report, seed_origin=None):
     fit = p.get('fit', 'exact')
     fr0 = tp.Frame(cen, float(p['angle']), float(p['sx']), float(p['sy']), bool(p['mirror']))
     a, b = fr0.uv_box(lo, hi)
-    margin = 0.0 if fit == 'fill' else float(p['margin'])       # „Wypełnij”: wzór sięga krawędzi (bez pasa marginesu)
+    margin = 0.0 if fit == 'fill' else max(float(p['margin']), MIN_MARGIN)       # „Wypełnij”: wzór sięga krawędzi; inaczej margines nie mniejszy niż dozwolony (elementy nie dotykają brzegu)
     size = float(p['size'])
     px0 = float(p['px']) or size
     py0 = float(p['py']) or px0
@@ -364,32 +364,47 @@ def _fit_frame(p, group, region, report, seed_origin=None):
     O = cen.copy()
     shift_uv = np.zeros(2)
     if fit in ('auto', 'fill', 'count', 'proportion', 'stretch', 'edge'):
-        nx = int(p['nx']) or max(1, int(round(ext[0] / max(px0, 1e-6))))
-        ny = int(p['ny']) or max(1, int(round(ext[1] / max(py0, 1e-6))))
+        # kroki siatki wzoru bywają inne niż px × py (plaster miodu: 0,87 × 0,75 wielkości) - liczby powtórzeń z prawdziwych kroków
+        steps = tp.lattice_steps(dict(p, px=px0, py=py0))
+        rx = steps[0] / px0 if steps and px0 > 1e-9 else 1.0
+        ry = steps[1] / py0 if steps and py0 > 1e-9 else 1.0
+        hv = tp.half_extent(p) if fit == 'auto' else None                  # element sięgający poza krok rzędu (wierzchołek sześciokąta)
+        qx0, qy0 = px0 * rx, py0 * ry
+        nx = int(p['nx']) or max(1, int(round(ext[0] / max(qx0, 1e-6))))
+        ny = int(p['ny']) or max(1, int(round(ext[1] / max(qy0, 1e-6))))
         if fit == 'fill':
             ext = b - a
-            nx = int(p['nx']) or max(1, int(math.ceil(ext[0] / max(px0, 1e-6))))
-            ny = int(p['ny']) or max(1, int(math.ceil(ext[1] / max(py0, 1e-6))))
+            nx = int(p['nx']) or max(1, int(math.ceil(ext[0] / max(qx0, 1e-6))))
+            ny = int(p['ny']) or max(1, int(math.ceil(ext[1] / max(qy0, 1e-6))))
         if fit == 'edge':
-            nx = max(1, int(round(ext[0] / max(px0, 1e-6))))
-            ny = max(1, int(round(ext[1] / max(py0, 1e-6))))
+            nx = max(1, int(round(ext[0] / max(qx0, 1e-6))))
+            ny = max(1, int(round(ext[1] / max(qy0, 1e-6))))
             sx_, sy_ = px0, py0
         elif fit == 'proportion':
-            f = ext[0] / (nx * px0)
+            f = ext[0] / (nx * qx0)
             sx_, sy_ = px0 * f, py0 * f
         elif fit == 'stretch':
-            sx_, sy_ = ext[0] / nx, ext[1] / ny
+            sx_, sy_ = ext[0] / nx / rx, ext[1] / ny / ry
             p['sx'] = float(p['sx']) * sx_ / px0
             p['sy'] = float(p['sy']) * sy_ / py0
             sx_, sy_ = px0, py0
         else:
-            sx_, sy_ = ext[0] / nx, ext[1] / ny
+            sx_ = ext[0] / nx / rx
+            if hv is not None and not int(p['ny']):
+                span = ext[1] - 2 * hv - 2e-3                                      # skrajne rzędy: wierzchołki równo z krawędziami obszaru
+                ny = max(1, int(round(span / max(qy0, 1e-6))) + 1) if span > 0 else 1
+                sy_ = span / (ny - 1) / ry if ny > 1 else py0
+            else:
+                sy_ = ext[1] / ny / ry
         if fit != 'stretch':
             p['px'], p['py'] = sx_, sy_
         lo_u = a + (margin if fit != 'fill' else 0.0)
-        shift_uv = lo_u + np.array([sx_, sy_]) / 2
         if fit == 'stretch':
             shift_uv = lo_u + np.array([ext[0] / nx, ext[1] / ny]) / 2
+        elif hv is not None:
+            shift_uv = lo_u + np.array([sx_ * rx / 2, hv + 2e-3])
+        else:
+            shift_uv = lo_u + np.array([sx_ * rx, sy_ * ry]) / 2
         report.append(('ok', f'Dopasowanie: {nx} × {ny} powtórzeń, rozstaw {p["px"]:.3g} × {p["py"]:.3g} mm.'))
     elif fit == 'center':
         shift_uv = np.zeros(2)
@@ -406,14 +421,41 @@ def _fit_frame(p, group, region, report, seed_origin=None):
     m0 = group.mappers[0]
     if len(group.mappers) == 1 and m0.mode == 'unwrap' and m0.kind == 'cylinder' and m0._closed():
         per = 2 * math.pi * m0.R
+        pat = p.get('pattern')
+        lattice_pats = ('knurl_cross', 'knurl_straight', 'dots', 'pyramids', 'honeycomb', 'scales', 'checker', 'weave', 'triangles', 'herringbone', 'knurl_spiral')
         pxe = float(p['px']) or tp.default_pitch(p)
-        n = max(1, int(round(per / (pxe / max(float(p['density']), .05)))))
-        step = per / n
-        if abs(step - pxe) > 1e-9 and p.get('pattern') in ('knurl_cross', 'knurl_straight', 'dots', 'pyramids', 'honeycomb', 'scales', 'checker', 'weave', 'triangles', 'herringbone', 'knurl_spiral'):
-            p['px'] = step * max(float(p['density']), .05)
-            if not float(p['py']):
-                p['py'] = pxe * 1.0
-            report.append(('ok', f'Walec: {n} powtórzeń na obwodzie ({per:.2f} mm) - rozstaw {step:.3f} mm, bez podwójnych elementów na szwie.'))
+        steps = tp.lattice_steps(dict(p, px=pxe, py=pxe if pat == 'honeycomb' else p['py'])) if pat in lattice_pats else None
+        dens = max(float(p['density']), .05)
+        dxe = steps[0] if steps else pxe / dens                                    # prawdziwy krok kolumn (u sześciokątów 0,87 wielkości)
+        n = max(1, int(round(per / dxe)))
+        if pat == 'honeycomb' and abs(float(p['angle'])) < 1e-9 and fit in ('auto', 'exact', 'center', 'count', 'edge', 'proportion') and not int(p['ny']):
+            # sześciokąty zostają foremne: wspólna skala obu rozstawów, a liczba kolumn dobrana tak, żeby rzędy też równo wypełniły wysokość
+            hv, height = tp.half_extent(p), (b[1] - a[1]) - 2 * margin
+            dye = steps[1] if steps else .75 * pxe / dens
+            best = None
+            for k in range(max(1, n - 3), n + 4):
+                f = per / k / dxe
+                span = height - 2 * hv - 2e-3
+                rows = max(1, int(round(span / (dye * f))) + 1) if span > 0 else 1
+                err = abs(span / (rows - 1) / (dye * f) - 1) if rows > 1 and span > 0 else 0.0
+                score = err + .02 * abs(k - n)
+                if best is None or score < best[0]:
+                    best = (score, k, f, rows)
+            _s, n, f, rows = best
+            p['px'] = pxe * f
+            p['py'] = pxe * f
+            if rows > 1:
+                p['py'] = p['py'] * (height - 2 * hv - 2e-3) / (rows - 1) / (dye * f)
+            step = per / n
+            report.append(('ok', f'Walec: {n} kolumn na obwodzie ({per:.2f} mm), {rows} rzędów - wzór dopasowany do szwu i do obu krawędzi.'))
+        else:
+            step = per / n
+            if abs(step - dxe) > 1e-9 and pat in lattice_pats:
+                f = step / dxe
+                p['px'] = (float(p['px']) or pxe) * f
+                if not float(p['py']):
+                    p['py'] = pxe
+                report.append(('ok', f'Walec: {n} powtórzeń na obwodzie ({per:.2f} mm) - rozstaw {step:.3f} mm, bez podwójnych elementów na szwie.'))
         if abs(float(p['angle'])) < 1e-9:
             shift_uv = np.array([a[0] + step / 2, shift_uv[1]]) if fit in ('exact', 'center', 'auto', 'fill') else shift_uv
             shift_uv = np.array([-per / 2 + step / 2 - 0.0 * margin, shift_uv[1]]) if fit in ('exact', 'center') else shift_uv
