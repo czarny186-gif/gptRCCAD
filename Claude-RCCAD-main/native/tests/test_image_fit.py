@@ -168,11 +168,18 @@ class LocatedCircleOffsetTests(unittest.TestCase):
 class JoinedTextEnvelopeTests(unittest.TestCase):
     def test_letters_offset_far_enough_give_one_outline(self):
         frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
-        wires = cq.Workplane('XY').text('Tekst', 15, 0.1).faces('>Z').wires().vals()
-        joined = kernel.compound(wires)
-        out = kernel.sketch_offset(joined, frame, 3)                          # nie kończy się błędem (także gdy ofset obszarów zawiedzie - dawny sposób)
+        shapes = []
+        for i in range(3):          # trzy „litery O”: prostokąt z otworem, odstęp 2 mm
+            x = i * 12.0
+            shapes.append(kernel.polyline(frame, [(x, 0), (x + 10, 0), (x + 10, 15), (x, 15)], closed=True))
+            shapes.append(kernel.polyline(frame, [(x + 3, 4), (x + 7, 4), (x + 7, 11), (x + 3, 11)], closed=True))
+        joined = kernel.compound(shapes)
+        out = kernel.sketch_offset(joined, frame, 3)
+        width = joined.BoundingBox().xlen
+        self.assertEqual(len([w for w in out if w.IsClosed() and w.BoundingBox().xlen > .8 * width]), 1)       # jeden wspólny obrys całego napisu
+        self.assertEqual(len(out), 1)                                                                         # otwory 4 mm zarastają po ofsecie 3 mm z każdej strony
         a, b = joined.BoundingBox(), kernel.compound(out).BoundingBox()
-        self.assertTrue(2.5 < a.xmin - b.xmin < 5.5 and 2.5 < b.xmax - a.xmax < 5.5)
+        self.assertAlmostEqual(a.xmin - b.xmin, 3.0, 2)
 
     def test_fallback_to_wire_offset_still_merges_overlapping_results(self):
         from unittest.mock import patch
