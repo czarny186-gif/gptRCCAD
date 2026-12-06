@@ -47,6 +47,17 @@ class ImageFitTests(unittest.TestCase):
         wires = imagebg.contour_wires(frame, loops, (10, 10), 20.0, uv)             # współrzędne (U, V), nie punkt 3D
         self.assertEqual(len(wires), 1)
 
+    def test_nested_contours_become_one_sketch_with_hole(self):
+        from rccad import imagebg
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        outer = [(0, 0), (40, 0), (40, 40), (0, 40)]
+        inner = [(10, 10), (30, 10), (30, 30), (10, 30)]
+        island = [(15, 15), (25, 15), (25, 25), (15, 25)]
+        wires = imagebg.contour_wires(frame, [outer, inner, island], (40, 40), 40.0)
+        self.assertEqual(len(wires), 2)                                   # pierścień (obrys + otwór) i wyspa w otworze
+        faces = [kernel.profile_faces(w) if isinstance(w, cq.Compound) else [cq.Face.makeFromWires(w)] for w in wires]
+        self.assertAlmostEqual(sum(f.Area() for fs in faces for f in fs), 1600 - 400 + 100, 3)
+
     def test_no_face_means_no_fit(self):
         self.assertIsNone(ImageTools._image_fit_to_face(dict(info=dict(w=1, h=1)), kernel.face_frame((0, 0, 0), (0, 0, 1)), None))
 

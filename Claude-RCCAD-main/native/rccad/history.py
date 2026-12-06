@@ -980,7 +980,7 @@ def combine(existing, tools, op, spent=(), ids=(), name='Wyciągnięcie', skip=(
             if not used:
                 raise kernel.CadError('Nie ma bryły, z którą można wykonać tę operację. Profil musi dotykać bryły lub ją przecinać.')
             return fade(split_parts(bodies, touched) if op != 'join' else bodies)
-    bodies, used, touched = list(existing), False, set()
+    bodies, used, touched, failure = list(existing), False, set(), None
     for tool in tools:
         box = kernel.bounds(tool)
         for i, b in enumerate(bodies):
@@ -993,12 +993,16 @@ def combine(existing, tools, op, spent=(), ids=(), name='Wyciągnięcie', skip=(
                 bodies[i] = _boolean_changed(b, {'join': 'union', 'cut': 'subtract', 'intersect': 'intersect'}[op], [tool])
                 used = True
                 touched.add(b.id)
-            except kernel.CadError:
+            except kernel.CadError as exc:
                 if op == 'cut' and _swallowed(b.shape, tool):
                     bodies[i] = None        # bryła leży w całości w wycinanym obszarze: wycięcie ją usuwa
                     used = True
+                else:
+                    failure = failure or exc
                 continue
         bodies = [b for b in bodies if b is not None]
+    if not used and failure is not None:      # narzędzie dotykało bryły, ale operacja się nie powiodła: prawdziwy powód zamiast „nie ma bryły”
+        raise kernel.CadError(f'Operacji nie udało się wykonać na dotykającej bryle: {failure}')
     if not used:
         raise kernel.CadError('Nie ma bryły, z którą można wykonać tę operację. Profil musi dotykać bryły lub ją przecinać.')
     return fade(split_parts(bodies, touched) if op != 'join' else bodies)

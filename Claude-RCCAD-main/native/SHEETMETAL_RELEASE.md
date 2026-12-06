@@ -1766,3 +1766,7 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 ## 0.5.114
 - Przekładnie → nowe narzędzie „Układy przekładni”: planetarna (słońce, 2-8 satelitów, koło koronowe, nośnik z osiami; kontrola warunku składania i przełożenia), koło z zębatką (prawdziwe zęby, także skośne), para jodełkowa (opcjonalny rowek środkowy), para stożkowa (zęby proste, osie 90°, przybliżenie Tredgolda) oraz ślimak ze ślimacznicą (prawdziwy zwój, 1-6 zwojów, ślimacznica przycięta ślimakiem; ostrzeżenie o samohamowności). Krok historii „Układ przekładni”, edycja dwuklikiem, podgląd B-Rep w tle.
 - Ograniczenia: koła stożkowe to przybliżenie Tredgolda (nie dokładna geometria sferyczna); ślimacznica nie ma gardzieli, jej zęby powstają przez przycięcie ślimakiem; układy nie mają jeszcze symulacji obrotu (Symulacja przekładni działa na parach z generatora).
+
+## 0.5.115
+- Obrys konturów obrazu: kontury zagnieżdżone (wnętrza liter, otwory) trafiają teraz do jednego szkicu z konturem zewnętrznym, więc wycięcie / wyciągnięcie zostawia pierścień zamiast wycinać także wnętrza.
+- Wycięcie: gdy narzędzie dotyka bryły, ale operacja się nie powiodła, program podaje prawdziwy powód zamiast mylącego „Nie ma bryły, z którą można wykonać tę operację”.

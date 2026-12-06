@@ -380,22 +380,66 @@ def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0, smooth
     return out
 
 
+def _inside(point, loop):
+    """Czy punkt leży wewnątrz wielokąta (parzystość przecięć promienia)."""
+    x, y = point
+    xs, ys = np.asarray(loop, float)[:, 0], np.asarray(loop, float)[:, 1]
+    x2, y2 = np.roll(xs, -1), np.roll(ys, -1)
+    crosses = ((ys > y) != (y2 > y)) & (x < (x2 - xs) * (y - ys) / np.where(y2 == ys, 1e-12, y2 - ys) + xs)
+    return bool(crosses.sum() % 2)
+
+
+def nest_loops(loops):
+    """Pętle zgrupowane według zagnieżdżenia: [(zewnętrzna, [otwory...])]. Litera „o” ma dwa kontury (obrys i wnętrze) - po wycięciu
+    ma zostać pierścień, więc wnętrze (poziom nieparzysty) jest otworem zewnętrznego konturu, a nie osobnym wycięciem."""
+    n = len(loops)
+    area = []
+    for lp in loops:
+        a = np.asarray(lp, float)
+        area.append(abs(float(np.dot(a[:, 0], np.roll(a[:, 1], -1)) - np.dot(a[:, 1], np.roll(a[:, 0], -1)))) / 2)
+    parents = []
+    for i in range(n):
+        p = tuple(np.asarray(loops[i], float)[0])
+        parents.append([j for j in range(n) if j != i and area[j] > area[i] and _inside(p, loops[j])])
+    groups = {}
+    for i in range(n):
+        if len(parents[i]) % 2 == 0:
+            groups.setdefault(i, [])
+    for i in range(n):
+        if len(parents[i]) % 2 == 1:
+            owner = max(parents[i], key=lambda j: len(parents[j]))        # najbliższy zewnętrzny kontur (największa głębokość)
+            groups.setdefault(owner, []).append(i)
+    return [(i, holes) for i, holes in groups.items()]
+
+
 def contour_wires(plane, loops, size_px, width_mm, center=None, spline=False):
     """Pętle konturów jako druty szkicu na płaszczyźnie: obraz o szerokości width_mm, środek obrazu w początku płaszczyzny
-    (albo w punkcie `center` = (U, V) płaszczyzny)."""
+    (albo w punkcie `center` = (U, V) płaszczyzny). Kontury zagnieżdżone (wnętrza liter, otwory) trafiają do jednego szkicu
+    z konturem zewnętrznym, żeby wycięcie / wyciągnięcie zostawiało pierścień, a nie wycinało też wnętrza."""
     w, h = size_px
     s = float(width_mm) / float(w)
     cu, cv = center or (0.0, 0.0)
-    wires = []
-    for loop in loops:
+
+    def build(loop):
         pts = [((x - w / 2.0) * s + cu, (h / 2.0 - y) * s + cv) for x, y in loop]
         try:
             if spline and len(pts) >= 6:
-                wires.append(kernel.spline_loop(plane, pts))      # gładka krzywa zamknięta przez punkty
-            else:
-                wires.append(kernel.polyline(plane, pts, closed=True))
+                return kernel.spline_loop(plane, pts)      # gładka krzywa zamknięta przez punkty
+            return kernel.polyline(plane, pts, closed=True)
         except CadError:
+            return None
+
+    try:
+        groups = nest_loops(loops)
+    except Exception:
+        groups = [(i, []) for i in range(len(loops))]
+    wires = []
+    for outer, holes in groups:
+        main = build(loops[outer])
+        if main is None:
             continue
+        inner = [x for x in (build(loops[j]) for j in holes) if x is not None]
+        wires.append(kernel.compound([main, *inner]) if inner else main)
     return wires
 
 
