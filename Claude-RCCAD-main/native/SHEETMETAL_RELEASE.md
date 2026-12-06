@@ -1793,3 +1793,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.121
 - Ofset połączonego szkicu: jeśli liczenie obszarami zawiedzie na trudnym kształcie (np. litery z niektórych czcionek Windows), program wraca do dawnego liczenia po obrysach i scala nakładające się wyniki w jeden obrys - nigdy nie kończy się gorzej niż wcześniej.
+
+## 0.5.122
+- Wyciąganie obszarów ze szkiców po przycięciu Nożyczkami (np. napis z ofsetem): krawędź kończąca się w środku obszaru dawała „Cannot build face(s): inner wire is not closed” i operacja się nie udawała. Niedomknięte „otwory” są teraz pomijane, a obszar powstaje z pozostałych (poprawnych) obrysów.

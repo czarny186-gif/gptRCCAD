@@ -193,3 +193,16 @@ class SimplifiedToolTests(unittest.TestCase):
         self.assertLess(len(small.Edges()), 200)                               # 800 odcinków -> kilkadziesiąt
         face = kernel.extrude_face(cq.Face.makeFromWires(small), (0, 0, 1), 2.0)
         self.assertAlmostEqual(face.Volume(), math.pi * 100 * 2, delta=1.5)    # kształt zachowany w tolerancji 0,02 mm
+
+
+class DanglingEdgeRegionTests(unittest.TestCase):
+    def test_edge_ending_inside_a_region_does_not_break_the_face(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        square = kernel.polyline(frame, [(0, 0), (30, 0), (30, 30), (0, 30)], closed=True)
+        stub = kernel.polyline(frame, [(10, 10), (20, 15)], closed=False)          # resztka po przycięciu: koniec w środku obszaru
+        faces = kernel.regions(frame, list(square.Edges()) + list(stub.Edges()), [square])
+        self.assertEqual(len(faces), 1)
+        self.assertTrue(all(w.IsClosed() for f in faces for w in f.innerWires()))
+        self.assertAlmostEqual(faces[0].Area(), 900.0, 3)
+        solid = kernel.extrude_face(faces[0], (0, 0, 1), 2.0)
+        self.assertAlmostEqual(solid.Volume(), 1800.0, 2)

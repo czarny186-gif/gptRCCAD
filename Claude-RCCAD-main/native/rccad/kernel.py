@@ -3216,6 +3216,19 @@ def _separate_wire_faces(edges,wires):
     except Exception:return None
 
 
+def _without_open_holes(face):
+    """Obszar z nieciągłymi „otworami”: krawędź kończąca się w środku obszaru (resztka po przycięciu Nożyczkami, nieosiągnięty przez
+    sąsiedni kształt koniec) nie ogranicza żadnego otworu - taki niedomknięty obrys jest pomijany, zamiast psuć całą ścianę
+    („inner wire is not closed”)."""
+    try:
+        inner = list(face.innerWires())
+        if all(w.IsClosed() for w in inner):
+            return face
+        return cq.Face.makeFromWires(face.outerWire(), [w for w in inner if w.IsClosed()])
+    except Exception:
+        return face
+
+
 def regions(plane, edges, wires=()):
     """Wszystkie obszary ograniczone krawędziami szkiców (jak 'region' w HTML): nakładające się kształty tną się nawzajem."""
     from OCP.BOPAlgo import BOPAlgo_BuilderFace
@@ -3241,7 +3254,7 @@ def regions(plane, edges, wires=()):
     builder.Perform()
     out = []
     for shape in ([] if builder.HasErrors() else _fromlist(builder.Areas())):
-        f = cq.Shape.cast(shape)
+        f = _without_open_holes(cq.Shape.cast(shape))
         try:
             if 1e-6 < f.Area() < 1e7 and f.outerWire().IsClosed():
                 out.append(f)
