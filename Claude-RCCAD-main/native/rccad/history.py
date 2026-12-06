@@ -1,6 +1,7 @@
 """Historia parametryczna: przepisy operacji (JSON), ich ponowne wykonanie na zmienionym stanie i przeliczanie następnych kroków.
 Czysta logika bez Qt: studio podaje stany (listy Body), a tu wyliczane są nowe stany po edycji któregoś kroku."""
 from __future__ import annotations
+from functools import partial
 import ast
 import json
 import re
@@ -1014,7 +1015,48 @@ def combine_makers(existing,makers,op,spent=(),ids=(),name='Wyciągnięcie',skip
     Send planar profiles, not hundreds of completed BREP solids, across processes.
     Every tool and the resulting solid still pass the normal CAD validation.
     """
-    return combine(existing,[make() for make in makers],op,spent,ids,name,skip,folder,only)
+    try:
+        result = combine(existing,[make() for make in makers],op,spent,ids,name,skip,folder,only)
+        error = None if op != 'cut' or _volume_changed(existing, result) else kernel.CadError('')
+    except kernel.CadError as exc:
+        result, error = None, exc
+    if error is None:
+        return result
+    flipped = _flipped_makers(makers) if op == 'cut' and (not str(error) or _NO_BODY in str(error)) else None
+    if flipped is not None:      # wycięcie w jedną stronę trafiło w pustkę (albo nic nie zabrało), a w drugą wchodzi w bryłę: wycinamy w stronę bryły
+        try:
+            second = combine(existing,[make() for make in flipped],op,spent,ids,name,skip,folder,only)
+            if _volume_changed(existing, second):
+                return second
+        except kernel.CadError:
+            pass
+    if result is not None:
+        return result
+    raise error
+
+
+def _volume_changed(before, after):
+    """Czy operacja zmieniła objętość którejkolwiek bryły (wycięcie, które niczego nie zabrało, jest podejrzane)."""
+    try:
+        old = {b.id: b.shape.Volume() for b in before if b.kind == 'solid'}
+        new = {b.id: b.shape.Volume() for b in after if b.kind == 'solid'}
+        return set(old) != set(new) or any(abs(old[i] - new[i]) > 1e-6 * max(1.0, old[i]) for i in old)
+    except Exception:
+        return True
+
+
+_NO_BODY = 'Nie ma bryły, z którą'
+
+
+def _flipped_makers(makers):
+    """Te same narzędzia z odwróconym kierunkiem wyciągnięcia (pierwsza odległość z przeciwnym znakiem); None, gdy się nie da."""
+    out = []
+    for make in makers:
+        func, args = getattr(make, 'func', None), getattr(make, 'args', ())
+        if func not in (kernel.extrude, kernel.extrude_face, kernel.extrude_dir) or len(args) < 3 or not isinstance(args[2], (int, float)):
+            return None
+        out.append(partial(func, *args[:2], -float(args[2]), *args[3:], **make.keywords))
+    return out
 
 
 def _remote_bodies(module, name, bodies, args, kwargs):
@@ -1435,7 +1477,25 @@ def run_extrude(bodies, recipe):
         spent |= set(src.get('spent', ()))
     groups = {spec['group'] for spec in recipe['profiles'] if spec['k'] in ('textgroup', 'surfacetext')}
     spent |= {b.id for b in bodies if text_group_of(b.id) in groups}      # wszystkie litery napisu (także nowe po zmianie treści)
-    return combine(bodies, tools, recipe['mode'], spent, recipe.get('out', ()), skip=recipe.get('skip', ()), folder=recipe.get('folder', ''),only=recipe.get('join_to'))
+    args = (spent, recipe.get('out', ()))
+    kwargs = dict(skip=recipe.get('skip', ()), folder=recipe.get('folder', ''), only=recipe.get('join_to'))
+    try:
+        result = combine(bodies, tools, recipe['mode'], *args, **kwargs)
+        error = None if recipe['mode'] != 'cut' or _volume_changed(bodies, result) else kernel.CadError('')
+    except kernel.CadError as exc:
+        result, error = None, exc
+    if error is None:
+        return result
+    if recipe['mode'] == 'cut' and mode == 'one' and (not str(error) or _NO_BODY in str(error)) and not any(src.get('surface') for src in sources):
+        try:            # jak przy tworzeniu kroku: wycięcie w stronę bryły, gdy w zapisaną stronę nic nie zabiera
+            second = combine(bodies, [make_tool(src, -d1, 0.0, mode, recipe['mode']) for src in sources], recipe['mode'], *args, **kwargs)
+            if _volume_changed(bodies, second):
+                return second
+        except kernel.CadError:
+            pass
+    if result is not None:
+        return result
+    raise error
 
 
 _PROFILE_FACES = {}

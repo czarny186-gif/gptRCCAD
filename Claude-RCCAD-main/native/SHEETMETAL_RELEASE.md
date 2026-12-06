@@ -1770,3 +1770,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 ## 0.5.115
 - Obrys konturów obrazu: kontury zagnieżdżone (wnętrza liter, otwory) trafiają teraz do jednego szkicu z konturem zewnętrznym, więc wycięcie / wyciągnięcie zostawia pierścień zamiast wycinać także wnętrza.
 - Wycięcie: gdy narzędzie dotyka bryły, ale operacja się nie powiodła, program podaje prawdziwy powód zamiast mylącego „Nie ma bryły, z którą można wykonać tę operację”.
+
+## 0.5.116
+- Wycięcie w jedną stronę: gdy narzędzie mija bryłę albo niczego nie zabiera (np. szkic obrysu leży pod / nad bryłą, a wycięcie idzie w przeciwną stronę), program wycina w stronę bryły zamiast pokazywać „Nie ma bryły, z którą można wykonać tę operację” albo nic nie robić.

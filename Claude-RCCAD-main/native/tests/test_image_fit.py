@@ -64,3 +64,17 @@ class ImageFitTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CutDirectionTests(unittest.TestCase):
+    def test_cut_goes_towards_the_solid_when_first_direction_misses(self):
+        from rccad import history as hist
+        from rccad.history import Body
+        box = Body('b', cq.Workplane('XY').box(80, 60, 10).translate((0, 0, 5)).val(), 'solid')
+        frame = kernel.face_frame((0, 0, -20), (0, 0, 1))                       # szkic pod bryłą, wycięcie „w dół" mija bryłę
+        wire = kernel.polyline(frame, [(-10, -10), (10, -10), (10, 10), (-10, 10)], closed=True)
+        sketch = Body('s', wire, 'sketch', frame)
+        bodies = hist.prepared_many([box, sketch])
+        out = hist.run_extrude(bodies, dict(mode='cut', dir='one', d1=-500, d2=0, profiles=[dict(k='sketch', id='s')] if False else [dict(k='sketch', id=sketch.id)]))
+        solid = [b for b in out if b.kind == 'solid']
+        self.assertAlmostEqual(sum(b.shape.Volume() for b in solid), 48000 - 400 * 10, 2)
