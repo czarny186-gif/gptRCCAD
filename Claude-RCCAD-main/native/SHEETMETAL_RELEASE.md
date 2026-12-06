@@ -1790,3 +1790,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 ## 0.5.120
 - Wycinanie z konturów obrazu: narzędzia z ciężkich krzywych są próbkowane z odchyłką 0,01 mm (było 0,005), a bardzo gęste łamane (setki odcinków) upraszczane do tej samej tolerancji - mniej ścian, krótsze Boolean (wieczko z kwiatem: ok. 30 s zamiast ok. 50 s). Uproszczenie, które zmieniłoby pole obszaru albo dało niepoprawną ścianę, jest cofane.
 - Ofset połączonego szkicu: gdy ofset całego obszaru zawiedzie (trudny kształt, np. litery z niektórych czcionek), program próbuje drugiego i trzeciego sposobu (znak z próbnego odsunięcia, potem każdy obrys osobno) zamiast kończyć komunikatem o błędzie.
+
+## 0.5.121
+- Ofset połączonego szkicu: jeśli liczenie obszarami zawiedzie na trudnym kształcie (np. litery z niektórych czcionek Windows), program wraca do dawnego liczenia po obrysach i scala nakładające się wyniki w jeden obrys - nigdy nie kończy się gorzej niż wcześniej.

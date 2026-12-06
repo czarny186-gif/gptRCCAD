@@ -4563,24 +4563,39 @@ def _merge_offsets(groups):
         return flat
 
 
-def _sketch_offset_xy(shape, d):
-    plane = 'XY'
+def _legacy_wire_offset(wires, d):
+    """Dawny sposób: każdy obrys osobno (zewnętrzny kierunek z pola obrysu)."""
     out = []
-    wires_all = _offset_wires_of(shape)
-    closed = [w for w in wires_all if w.IsClosed()]
-    if len(closed) > 1 or any(len(w.Edges()) >= 1 for w in closed) and len(wires_all) > 1:
-        out.extend(_region_offset(closed, d))
-        wires_all = [w for w in wires_all if not w.IsClosed()]
-    for wire in wires_all:
+    for wire in wires:
         try:
-            res = _raw_offset(wire, plane, _outside_sign(wire, plane) * d)
+            res = _raw_offset(wire, 'XY', _outside_sign(wire, 'XY') * d)
         except CadError:
             raise
         except Exception:
             res = []
         if not res:
             raise CadError(f"Ofset {abs(d):g} mm do wewnątrz jest większy niż sam kształt." if d < 0 else "Nie udało się odsunąć kształtu.")
-        out.extend(res)
+        out.append(res)
+    return out
+
+
+def _sketch_offset_xy(shape, d):
+    wires_all = _offset_wires_of(shape)
+    closed = [w for w in wires_all if w.IsClosed()]
+    open_ = [w for w in wires_all if not w.IsClosed()]
+    out = []
+    if len(closed) > 1 or (closed and open_):
+        try:
+            out.extend(_region_offset(closed, d))
+        except Exception:
+            # nowy sposób (obszary z otworami, wspólny obrys) zawiódł na trudnym kształcie - dawne liczenie po obrysach
+            groups = _legacy_wire_offset(closed, d)
+            out.extend(_merge_offsets(groups) if d > 0 and len(groups) > 1 else [w for g in groups for w in g])
+    else:
+        for g in _legacy_wire_offset(closed, d):
+            out.extend(g)
+    for g in _legacy_wire_offset(open_, d):
+        out.extend(g)
     return out
 
 
