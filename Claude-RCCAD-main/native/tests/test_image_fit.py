@@ -1,4 +1,5 @@
 """Obraz-podkład: kliknięcie ściany bryły dopasowuje rozmiar obrazu do ściany i ustawia go na jej środku."""
+import math
 import unittest
 
 import cadquery as cq
@@ -87,3 +88,78 @@ class ClockwiseProfileTests(unittest.TestCase):
             wire = kernel.polyline(frame, pts, closed=True)
             solid = kernel.extrude(wire, frame, 5.0)
             self.assertAlmostEqual(solid.Volume(), 500.0, 3)
+
+
+class JoinedSketchOffsetTests(unittest.TestCase):
+    """Połączony szkic (Połącz szkice) ma jeden wspólny ofset: otwory maleją, zachodzące kształty łączą się w jeden obrys."""
+
+    def setUp(self):
+        self.frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+
+    def _area(self, wires):
+        return sum(abs(f.Area()) for f in kernel.profile_faces(kernel.compound(wires)))
+
+    def test_square_with_hole_grows_outside_and_shrinks_hole(self):
+        sq = kernel.polyline(self.frame, [(0, 0), (40, 0), (40, 40), (0, 40)], closed=True)
+        ci = kernel.polyline(self.frame, [(20 + 8 * math.cos(t), 20 + 8 * math.sin(t)) for t in [i * math.pi / 24 for i in range(48)]], closed=True)
+        joined = kernel.compound([sq, ci])
+        out = kernel.sketch_offset(joined, self.frame, 2)
+        self.assertEqual(len(out), 2)
+        box = kernel.compound(out).BoundingBox()
+        self.assertAlmostEqual(box.xmin, -2.0, 2)
+        self.assertAlmostEqual(box.xmax, 42.0, 2)
+        self.assertAlmostEqual(self._area(out), 44 * 44 - math.pi * 6 * 6, delta=3.0)
+        inner = kernel.sketch_offset(joined, self.frame, -2)
+        self.assertAlmostEqual(self._area(inner), 36 * 36 - math.pi * 10 * 10, delta=3.0)
+
+    def test_overlapping_shapes_get_one_outline(self):
+        c1 = cq.Wire.assembleEdges([cq.Edge.makeCircle(10, cq.Vector(0, 0, 0))])
+        c2 = cq.Wire.assembleEdges([cq.Edge.makeCircle(10, cq.Vector(12, 0, 0))])
+        out = kernel.sketch_offset(kernel.compound([c1, c2]), self.frame, 2)
+        self.assertEqual(len(out), 1)
+        box = out[0].BoundingBox()
+        self.assertAlmostEqual(box.xmin, -12.0, 2)
+        self.assertAlmostEqual(box.xmax, 24.0, 2)
+
+    def test_moved_shapes_offset_stays_on_the_shapes(self):
+        c1 = cq.Wire.assembleEdges([cq.Edge.makeCircle(10, cq.Vector(0, 0, 0))]).moved(cq.Location(cq.Vector(30, 5, 0)))
+        c2 = cq.Wire.assembleEdges([cq.Edge.makeCircle(10, cq.Vector(12, 0, 0))]).moved(cq.Location(cq.Vector(30, 5, 0)))
+        out = kernel.sketch_offset(kernel.compound([c1, c2]), self.frame, 2)
+        box = kernel.compound(out).BoundingBox()
+        self.assertAlmostEqual(box.xmin, 18.0, 2)
+        self.assertAlmostEqual(box.xmax, 54.0, 2)
+        self.assertAlmostEqual(box.ymin, -7.0, 2)
+
+    def test_joined_text_offsets_letters_with_counters(self):
+        wires = cq.Workplane('XY').text('Ab', 20, 0.1).faces('>Z').wires().vals()
+        out = kernel.sketch_offset(kernel.compound(wires), self.frame, .5)
+        self.assertEqual(len(out), len(wires))
+        a, b = kernel.compound(wires).BoundingBox(), kernel.compound(out).BoundingBox()
+        self.assertTrue(.45 < a.xmin - b.xmin < 1.2)          # ostre narożniki liter (A) wychodzą nieco dalej niż 0,5
+        self.assertTrue(.45 < b.xmax - a.xmax < 1.2)
+
+
+class HeavyContourToolTests(unittest.TestCase):
+    def test_traced_spline_is_sampled_for_boolean_tools(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        pts = [(10 * math.cos(t) + .05 * math.cos(37 * t), 10 * math.sin(t)) for t in [-i * 2 * math.pi / 361 for i in range(361)]]
+        wire = kernel.spline_loop(frame, pts)
+        face = kernel.sample_face(cq.Face.makeFromWires(wire))
+        self.assertTrue(all(e.geomType() == 'LINE' for e in face.outerWire().Edges()))
+        tool = kernel.extrude_face(face, (0, 0, 1), 3.0)
+        self.assertAlmostEqual(tool.Volume(), math.pi * 100 * 3, delta=3.0)         # całkowanie dokładne (splajn dawał kilka % błędu)
+
+
+class LocatedCircleOffsetTests(unittest.TestCase):
+    def test_joined_circles_on_moved_plane_offset_surrounds_them(self):
+        for frame in (kernel.face_frame((70, 0, 2), (0, 0, 1)), kernel.face_frame((10, 20, 30), (1, 2, 3)), 'XZ'):
+            c1 = kernel.sketch('circle', frame, 12, x=3, y=4)
+            c2 = kernel.sketch('circle', frame, 12, x=9, y=4)                    # średnica 12 przy rozstawie 6 - okręgi zachodzą na siebie
+            joined = kernel.sketch_join([c1, c2])
+            out = kernel.sketch_offset(joined, frame, 2)
+            self.assertEqual(len(out), 1)                                         # jeden ofset całości
+            a, b = joined.BoundingBox(), out[0].BoundingBox()
+            for lo, hi, lo2, hi2 in ((a.xmin, a.xmax, b.xmin, b.xmax), (a.ymin, a.ymax, b.ymin, b.ymax), (a.zmin, a.zmax, b.zmin, b.zmax)):
+                if hi - lo > 1e-6:
+                    self.assertGreater(lo - lo2, 1.0)
+                    self.assertGreater(hi2 - hi, 1.0)                              # ofset otacza kształt, nie leży obok

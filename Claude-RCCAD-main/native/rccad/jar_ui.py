@@ -221,6 +221,9 @@ class JarTools:
             self.selected = [i for i in ids if self.document.get(i) is not None]
 
         self.view.set_preview_mesh(None)
+        if jars.merged(p)['texture'] != 'none':
+            self.toast('Tekstura na pojemniku: liczenie bryły potrwa od kilkudziesięciu sekund do kilku minut (zależnie od liczby komórek). '
+                       'Okno nie jest zablokowane, Esc przerywa.', 9000)
         self.run_operation('Pojemnik z gwintem', build, apply, after=lambda: self.set_mode(None))
 
     def _step_fill_jar(self, recipe):

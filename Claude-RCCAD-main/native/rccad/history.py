@@ -710,7 +710,10 @@ def make_tool(src, d1, d2, mode, operation='join'):
         return kernel.cylinder_offset_tool(src['cyl'], d1)
     face, wire, normal, plane = src['face'], src['wire'], src['normal'], src['plane']
     if face is not None:
+        face = kernel.sample_face(face)          # kontury z obrazu (ciężkie splajny) jako łamane - Boolean szybki i stabilny
         return kernel.extrude_face(face, normal, d1, d2 if mode == 'two' else 0.0, mode == 'symmetric')
+    if isinstance(wire, cq.Wire):
+        wire = kernel.sample_wire(wire)
     if mode == 'two':
         return kernel.extrude_dir(wire, normal, d1, d2)
     if plane is not None:
@@ -1456,10 +1459,24 @@ def gap_pad(bodies, src):
         return 0.0
 
 
+def _without_dust(sources, min_area=.02):
+    """Kontury z trasowania obrazu zawierają pył (obszary rzędu 0,01 mm² - mniejsze niż ziarno druku), który tylko mnoży operacje Boolean.
+    Pomijane są wyłącznie takie drobiny z ciężkich splajnów; gdyby miały zostać wszystkie, lista zostaje bez zmian."""
+    keep = []
+    for src in sources:
+        face = src.get('face')
+        if face is not None and not src.get('surface') and any(kernel._heavy_edge(e) for e in face.outerWire().Edges()) \
+                and kernel.sketch_area_mm2(face) < min_area:
+            continue
+        keep.append(src)
+    return keep or sources
+
+
 def run_extrude(bodies, recipe):
     """Ponownie wykonuje zapisane wyciągnięcie / wycięcie na podanym stanie."""
     mode = recipe.get('dir', 'one')
     sources = [src for spec in recipe['profiles'] for src in resolve_profiles(bodies, spec)]
+    sources = _without_dust(sources)
     if mode != 'one' and any(src.get('surface') for src in sources):
         raise kernel.CadError('Wyciągnięcie na powierzchni wymaga jednej wysokości.')
     d1 = float(recipe['d1'])

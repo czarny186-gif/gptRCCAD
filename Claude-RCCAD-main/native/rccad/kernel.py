@@ -762,11 +762,11 @@ def extrude(wire, plane, distance, symmetric=False):
         faces = profile_faces(base) if is_closed(base) else []
         if not faces:
             raise CadError("Profil musi być zamknięty.")
-        solids = [cq.Solid.extrudeLinear(f, normal) for f in faces]
+        solids = [cq.Solid.extrudeLinear(sample_face(f), normal) for f in faces]
         return valid(solids[0] if len(solids) == 1 else compound(solids))
     if not base.IsClosed():
         raise CadError("Profil musi być zamknięty.")
-    return valid(cq.Solid.extrudeLinear(base, [], normal))
+    return valid(cq.Solid.extrudeLinear(sample_wire(base) if isinstance(base, cq.Wire) else base, [], normal))
 
 
 def _step_pairs(shape, tol):
@@ -2871,7 +2871,7 @@ def extrude_dir(wire, normal, d1, d2=0.0, symmetric=False):
         raise CadError("Odległość wyciągnięcia musi być różna od zera.")
     if not base.IsClosed():
         raise CadError("Profil musi być zamknięty.")
-    return valid(cq.Solid.extrudeLinear(base, [], nv.multiply(total)))
+    return valid(cq.Solid.extrudeLinear(sample_wire(base) if isinstance(base, cq.Wire) else base, [], nv.multiply(total)))
 
 
 def is_planar_face(face, tol=1e-4):
@@ -3421,9 +3421,83 @@ def face_contains(face, point):
         return face.distance(cq.Vertex.makeVertex(*[float(c) for c in point])) < 1e-5
 
 
-def extrude_face(face, normal, d1, d2=0.0, symmetric=False):
+HEAVY_POLES = 60          # krzywa B-spline o tylu biegunach i więcej (kontur z obrazu) jest dla operacji Boolean zbyt ciężka
+
+
+def _heavy_edge(edge):
+    if edge.geomType() != 'BSPLINE':
+        return False
+    from OCP.BRep import BRep_Tool
+    try:
+        curve = BRep_Tool.Curve_s(edge.wrapped, 0.0, 1.0)
+        return curve is not None and curve.NbPoles() >= HEAVY_POLES
+    except Exception:
+        return False
+
+
+def sample_wire(wire, deflection=.005):
+    """Drut z ciężkimi krzywymi B-spline (kontur z obrazu: setki biegunów) jako łamana o odchyłce `deflection` mm. Pozostałe druty bez zmian.
+    Narzędzia z takich konturów liczą się w operacjach Boolean wielokrotnie szybciej, nie sypią się na wspólnych brzegach sąsiednich obszarów,
+    a objętość całkuje się dokładnie (całkowanie GProp po ścianach z długich splajnów bywa błędne o kilkanaście procent)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+    edges = wire.Edges()
+    if not any(_heavy_edge(e) for e in edges):
+        return wire
+    points = []
+    for e in edges:
+        if _heavy_edge(e):
+            adaptor = BRepAdaptor_Curve(e.wrapped)
+            sampler = GCPnts_QuasiUniformDeflection(adaptor, float(deflection))
+            if not sampler.IsDone():
+                return wire
+            pts = [adaptor.Value(sampler.Parameter(i)) for i in range(1, sampler.NbPoints() + 1)]
+            vec = [cq.Vector(q.X(), q.Y(), q.Z()) for q in pts]
+        else:
+            vec = [e.startPoint(), e.endPoint()]
+        points += vec[:-1] if len(edges) > 1 else vec
+    clean = [points[0]]
+    for q in points[1:]:
+        if (q - clean[-1]).Length > 1e-6:
+            clean.append(q)
+    if len(clean) > 2 and (clean[0] - clean[-1]).Length <= 1e-6:
+        clean.pop()
+    if len(clean) < 3:
+        return wire
+    return cq.Wire.makePolygon(clean + [clean[0]])
+
+
+def sample_face(face, deflection=.005):
+    """Ściana (z otworami) z ciężkich konturów B-spline jako ściana o brzegach łamanych (patrz sample_wire); inaczej ta sama ściana."""
+    outer, inner = face.outerWire(), list(face.innerWires())
+    if not any(_heavy_edge(e) for w in [outer, *inner] for e in w.Edges()):
+        return face
+    try:
+        return cq.Face.makeFromWires(sample_wire(outer, deflection), [sample_wire(w, deflection) for w in inner])
+    except Exception:
+        return face
+
+
+def sketch_area_mm2(face):
+    """Pole obszaru z siatki (całkowanie GProp bywa błędne dla splajnów); do odrzucania pyłu z trasowania obrazu."""
+    try:
+        v, t = face.tessellate(0.01, 0.2)
+        a = np.array([x.toTuple() for x in v], float)
+        tr = np.array(t, int)
+        return float(np.linalg.norm(np.cross(a[tr[:, 1]] - a[tr[:, 0]], a[tr[:, 2]] - a[tr[:, 0]]), axis=1).sum() / 2)
+    except Exception:
+        return 1.0
+
+
+def extrude_face(face, normal, d1, d2=0.0, symmetric=False, _sampled=False):
     """Wyciągnięcie ściany / obszaru (z otworami) wzdłuż normalnej: d1 > 0 po normalnej, d1 < 0 przeciwnie."""
     d1, d2 = float(d1), float(d2)
+    sampled = face if _sampled else sample_face(face)          # kontury z obrazu (setki biegunów) jako łamane: Boolean szybki, stabilny, objętość całkowana dokładnie
+    if sampled is not face:
+        try:
+            return extrude_face(sampled, normal, d1, d2, symmetric, _sampled=True)
+        except CadError:
+            pass          # ściana, której nie da się odbudować z łamanych (np. z przeciągnięcia) - wyciągana taka, jaka jest
     n = np.asarray(normal, dtype=float)
     n = n / np.linalg.norm(n)
     nv = cq.Vector(*[float(x) for x in n])
@@ -4294,10 +4368,119 @@ def sketch_offset(shape, plane, distance):
     return [w.transformShape(cp.rG) for w in _sketch_offset_xy(local, d)]
 
 
+def _to_world(wire):
+    """Drut z położeniem (Location) krawędzi wbudowanym w geometrię (okręgi i łuki ze szkicu mają je na krawędziach): ściany i ofset
+    liczą się wtedy bez podwójnego przesunięcia - ofset otacza kształt, zamiast powstawać obok niego."""
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    edges = wire.Edges()
+    if all(e.wrapped.Location().IsIdentity() for e in edges):
+        return wire
+    baked = []
+    for e in edges:
+        loc = e.wrapped.Location()
+        if loc.IsIdentity():
+            baked.append(e)
+            continue
+        moved = BRepBuilderAPI_Transform(e.wrapped.Located(TopLoc_Location()), loc.Transformation(), True).Shape()
+        baked.append(cq.Shape.cast(moved))
+    try:
+        return cq.Wire.assembleEdges(baked)
+    except Exception:
+        return wire
+
+
+def _regions_of(closed):
+    """Obszary materiału zamkniętych obrysów szkicu: obrys wewnątrz obrysu to otwór (parzystość), a kształty zachodzące na siebie
+    albo stykające się brzegami łączą się w jeden obszar - wspólny ofset całości."""
+    world = [_to_world(w) for w in closed]
+    items = []
+    for w in world:
+        try:
+            f = cq.Face.makeFromWires(w)
+            items.append((w, f, abs(float(f.Area())), [np.array(w.positionAt(t).toTuple(), float) for t in np.linspace(0, 1, 9, endpoint=False)]))
+        except Exception:
+            continue
+    items.sort(key=lambda it: -it[2])
+
+    def inside(j, i):          # cały obrys j leży wewnątrz obrysu i (obrysy zachodzące na siebie to nie otwór)
+        return items[j][2] < items[i][2] and all(face_contains(items[i][1], p) for p in items[j][3])
+    parents = [[i for i in range(len(items)) if i != j and inside(j, i)] for j in range(len(items))]
+    regions = []
+    for j, it in enumerate(items):
+        if len(parents[j]) % 2:
+            continue
+        holes = [items[k][0] for k in range(len(items)) if len(parents[k]) == len(parents[j]) + 1 and j in parents[k]]
+        try:
+            regions.append(cq.Face.makeFromWires(it[0], holes) if holes else it[1])
+        except Exception:
+            regions.append(it[1])
+    if len(regions) > 1:
+        try:
+            n0 = np.array(regions[0].normalAt().toTuple(), float)
+            same = [f if float(np.dot(np.array(f.normalAt().toTuple(), float), n0)) > 0 else cq.Face(f.wrapped.Reversed()) for f in regions]      # jednakowo zorientowane (inaczej Fuse odejmuje)
+            merged = [f for f in same[0].fuse(*same[1:]).clean().Faces() if abs(f.Area()) > 1e-9]
+            if merged and abs(sum(f.Area() for f in merged)) >= .999 * max(abs(f.Area()) for f in same):
+                regions = merged
+        except Exception:
+            pass
+    return regions
+
+
+def _face_offset_wires(face, d):
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+    from OCP.GeomAbs import GeomAbs_Intersection, GeomAbs_Arc
+    for join in (GeomAbs_Intersection, GeomAbs_Arc):         # ostre narożniki; gdy OCCT zawiedzie (ściana z otworami do środka) - zaokrąglone
+        maker = BRepOffsetAPI_MakeOffset(face.wrapped, join)
+        maker.Perform(float(d))
+        if not maker.IsDone():
+            continue
+        try:
+            res = cq.Shape.cast(maker.Shape())
+        except Exception:
+            continue
+        wires = [w for w in (res.Wires() if hasattr(res, 'Wires') else []) if w.Length() > 1e-6]
+        if wires:
+            return wires
+    return []
+
+
+def _region_area(wires):
+    try:
+        return sum(abs(f.Area()) for f in profile_faces(compound(wires)))
+    except Exception:
+        return sum(_wire_area(w) for w in wires)
+
+
+def _region_offset(closed, d):
+    """Ofset całych obszarów: zewnętrzny obrys rośnie, otwory (wnętrza liter, okręgi w kształcie) maleją, a zachodzące kształty
+    są odsuwane jako jedna całość. d > 0 - na zewnątrz materiału."""
+    out = []
+    for face in _regions_of(closed):
+        size = max(face.BoundingBox().DiagonalLength, 1e-3)
+        probe = min(1.0, size * .02)
+        base = abs(face.Area())
+        try:
+            grown = _region_area(_face_offset_wires(face, probe))
+        except Exception:
+            grown = base
+        sign = 1.0 if grown >= base else -1.0
+        res = _face_offset_wires(face, sign * d)
+        if not res:
+            raise CadError(f"Ofset {abs(d):g} mm do wewnątrz jest większy niż sam kształt." if d < 0 else "Nie udało się odsunąć kształtu.")
+        out.extend(res)
+    return out
+
+
 def _sketch_offset_xy(shape, d):
     plane = 'XY'
     out = []
-    for wire in _offset_wires_of(shape):
+    wires_all = _offset_wires_of(shape)
+    closed = [w for w in wires_all if w.IsClosed()]
+    if len(closed) > 1 or any(len(w.Edges()) >= 1 for w in closed) and len(wires_all) > 1:
+        out.extend(_region_offset(closed, d))
+        wires_all = [w for w in wires_all if not w.IsClosed()]
+    for wire in wires_all:
         try:
             res = _raw_offset(wire, plane, _outside_sign(wire, plane) * d)
         except CadError:
@@ -4327,7 +4510,7 @@ def offset_anchor(shape, plane, point):
     probe = min(1.0, max(wire.BoundingBox().DiagonalLength, 1e-3) * .02)
     n = None
     try:
-        moved = sketch_offset(wire, plane, probe)
+        moved = sketch_offset(shape, plane, probe)          # cały szkic: obszary z otworami i kształty zachodzące na siebie odsuwają się razem
         q = min((nearest(w, base) for w in moved), key=lambda r: r[1])[0]
         n = q - base
         n -= pn * float(np.dot(n, pn))

@@ -672,9 +672,7 @@ def cut_skin(shape, tools, op='cut', cancel=None, progress=None):
     if cancel is not None and cancel():
         raise kernel.CadError('Wycinanie przerwane - model bez zmian.')
     done = (cut_many if op == 'cut' else fuse_batches)(skin, flat, cancel=cancel, progress=progress)
-    if not is_valid(done):
-        return None
-    res = _sew_skin(rest, done, O, D, r_in)
+    res = _sew_skin(rest, done, O, D, r_in)          # poprawność sprawdza się raz, na wyniku całości (osobny BRepCheck skóry kosztował drugie tyle)
     if res is None:
         return None
     want = _volume(rest)[0] + _volume(done)[0]

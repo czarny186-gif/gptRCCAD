@@ -3676,7 +3676,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
             self.toast(str(exc))
             return
         self._off_clear()
-        self.create_sketch(wires, 'Ofset')
+        import cadquery as cq
+        self.create_sketch([cq.Compound.makeCompound(wires)] if len(wires) > 1 else wires, 'Ofset')       # połączony szkic = jeden ofset (jeden szkic), nie osobny szkic na każdy obrys
 
     # ---------- zaokrąglenie / faza narożników szkicu ----------
     def _sf_corners_of(self, body):
@@ -5500,7 +5501,7 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
         if mode != 'one' and any(src.get('surface') for src in self.ex_profiles):
             raise kernel.CadError('Wyciągnięcie na powierzchni wymaga jednej wysokości.')
         out = []
-        for src in self.ex_profiles:
+        for src in hist._without_dust(self.ex_profiles):          # pył z trasowania obrazu (< 0,02 mm²) nie dostaje własnych operacji Boolean
             wire, normal, plane, face = src['wire'], src['normal'], src['plane'], src.get('face')
             if src.get('kind') in ('surface', 'surfacetext'):
                 target = self.document.get(src['surface']['target'])
