@@ -6882,7 +6882,7 @@ class StudioTests(unittest.TestCase):
         with dlg(dict(settings,mode='contour',width=100.0)):
             w.import_image(path);settle()
         sk=[x for x in w.document.bodies[n:]];self.assertTrue(all(x.kind=='sketch' for x in sk));self.assertEqual(len(sk),2)    # prostokąt i koło, każde z otworem w jednym szkicu
-        self.assertTrue(all(x.shape.IsClosed() for x in sk));box=k.bounds(k.compound([x.shape for x in sk]));self.assertAlmostEqual(box.xlen,(350-60+6)*.25,0)
+        self.assertTrue(all(k.is_closed(x.shape) for x in sk));box=k.bounds(k.compound([x.shape for x in sk]));self.assertAlmostEqual(box.xlen,(350-60+6)*.25,0)
         # miękki obrys (Gładkość): krzywe BSPLINE zamiast łamanych, zamknięte, o tej samej wielkości i polu co łamana
         w.document.undo();w.refresh();n=len(w.document.bodies)
         with dlg(dict(settings,mode='contour',width=100.0,smooth=.7)):
