@@ -171,6 +171,18 @@ class JoinedTextEnvelopeTests(unittest.TestCase):
         wires = cq.Workplane('XY').text('Tekst', 15, 0.1).faces('>Z').wires().vals()
         joined = kernel.compound(wires)
         out = kernel.sketch_offset(joined, frame, 3)
-        self.assertEqual(len([w for w in out if w.IsClosed()]), 1)               # jeden wspólny obrys całego napisu
+        width = joined.BoundingBox().xlen
+        self.assertEqual(len([w for w in out if w.IsClosed() and w.BoundingBox().xlen > .8 * width]), 1)       # jeden wspólny obrys całego napisu (oczka liter mogą zostać jako otwory)
         a, b = joined.BoundingBox(), kernel.compound(out).BoundingBox()
         self.assertTrue(2.9 < a.xmin - b.xmin < 4.5 and 2.9 < b.xmax - a.xmax < 4.5)
+
+
+class SimplifiedToolTests(unittest.TestCase):
+    def test_dense_polyline_is_simplified_for_cutting(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        pts = [(10 * math.cos(t), 10 * math.sin(t)) for t in [i * 2 * math.pi / 800 for i in range(800)]]
+        wire = kernel.polyline(frame, pts, closed=True)
+        small = kernel.sample_wire(wire)
+        self.assertLess(len(small.Edges()), 200)                               # 800 odcinków -> kilkadziesiąt
+        face = kernel.extrude_face(cq.Face.makeFromWires(small), (0, 0, 1), 2.0)
+        self.assertAlmostEqual(face.Volume(), math.pi * 100 * 2, delta=1.5)    # kształt zachowany w tolerancji 0,02 mm

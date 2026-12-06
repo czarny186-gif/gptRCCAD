@@ -3435,17 +3435,60 @@ def _heavy_edge(edge):
         return False
 
 
-def sample_wire(wire, deflection=.005):
-    """Drut z ciężkimi krzywymi B-spline (kontur z obrazu: setki biegunów) jako łamana o odchyłce `deflection` mm. Pozostałe druty bez zmian.
-    Narzędzia z takich konturów liczą się w operacjach Boolean wielokrotnie szybciej, nie sypią się na wspólnych brzegach sąsiednich obszarów,
-    a objętość całkuje się dokładnie (całkowanie GProp po ścianach z długich splajnów bywa błędne o kilkanaście procent)."""
+SIMPLIFY_TOL = .01          # mm - tolerancja uproszczenia konturów narzędzi wycinających (poniżej rozdzielczości druku i frezowania)
+SIMPLIFY_EDGES = 120        # łamana z tylu odcinków i więcej jest upraszczana
+
+
+def _rdp(points, tol):
+    """Douglas-Peucker zamkniętej łamanej (lista wektorów): zostają tylko wierzchołki odchylone o więcej niż tol."""
+    pts = np.array([p.toTuple() for p in points], float)
+    n = len(pts)
+    if n < 8:
+        return list(points)
+    P = np.vstack([pts, pts[:1]])                          # pętla domknięta: punkt n to znów punkt 0
+    far = int(np.argmax(np.linalg.norm(pts - pts[0], axis=1)))
+    keep = np.zeros(n + 1, bool)
+    keep[[0, far, n]] = True
+    stack = [(0, far), (far, n)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        d = P[b] - P[a]
+        seg = P[a + 1:b] - P[a]
+        L2 = float(d @ d)
+        dist = np.linalg.norm(seg, axis=1) if L2 < 1e-24 else np.linalg.norm(seg - np.outer(seg @ d / L2, d), axis=1)
+        k = int(np.argmax(dist))
+        if dist[k] > tol:
+            m = a + 1 + k
+            keep[m] = True
+            stack += [(a, m), (m, b)]
+    return [points[i] for i in range(n) if keep[i]]
+
+
+def sample_wire(wire, deflection=None, simplify=True):
+    """Drut z ciężkimi krzywymi B-spline (kontur z obrazu: setki biegunów) albo z setkami odcinków jako uproszczona łamana
+    (odchyłka SIMPLIFY_TOL mm). Pozostałe druty bez zmian. Narzędzia z takich konturów liczą się w operacjach Boolean wielokrotnie
+    szybciej, nie sypią się na wspólnych brzegach sąsiednich obszarów, a objętość całkuje się dokładnie (całkowanie GProp po ścianach
+    z długich splajnów bywa błędne o kilkanaście procent)."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+    deflection = SIMPLIFY_TOL if deflection is None else deflection
     edges = wire.Edges()
-    if not any(_heavy_edge(e) for e in edges):
+    heavy = any(_heavy_edge(e) for e in edges)
+    many = len(edges) >= SIMPLIFY_EDGES and all(e.geomType() == 'LINE' for e in edges)
+    if not heavy and not many:
+        return wire
+    from OCP.BRepTools import BRepTools_WireExplorer
+    from OCP.TopAbs import TopAbs_REVERSED
+    ordered, explorer = [], BRepTools_WireExplorer(wire.wrapped)
+    while explorer.More():
+        ordered.append(cq.Edge(explorer.Current()))
+        explorer.Next()
+    if len(ordered) != len(edges):
         return wire
     points = []
-    for e in edges:
+    for e in ordered:            # kolejność obiegu drutu; krawędź odwrócona względem obiegu - punkty od końca
         if _heavy_edge(e):
             adaptor = BRepAdaptor_Curve(e.wrapped)
             sampler = GCPnts_QuasiUniformDeflection(adaptor, float(deflection))
@@ -3455,7 +3498,9 @@ def sample_wire(wire, deflection=.005):
             vec = [cq.Vector(q.X(), q.Y(), q.Z()) for q in pts]
         else:
             vec = [e.startPoint(), e.endPoint()]
-        points += vec[:-1] if len(edges) > 1 else vec
+        if e.wrapped.Orientation() == TopAbs_REVERSED:
+            vec = vec[::-1]
+        points += vec[:-1]
     clean = [points[0]]
     for q in points[1:]:
         if (q - clean[-1]).Length > 1e-6:
@@ -3464,18 +3509,30 @@ def sample_wire(wire, deflection=.005):
         clean.pop()
     if len(clean) < 3:
         return wire
+    if simplify and many and not heavy and len(clean) >= 40:          # tylko gęste łamane: splajny próbkowane po krzywej dają sąsiednim obszarom te same punkty wspólnego brzegu
+        diag = float(wire.BoundingBox().DiagonalLength)
+        simple = _rdp(clean, min(SIMPLIFY_TOL, .004 * diag))          # drobne kształty upraszczane proporcjonalnie do rozmiaru          # i tak za gęste dla druku: zbędne wierzchołki leżące w tolerancji znikają
+        if len(simple) >= 3:
+            clean = simple
     return cq.Wire.makePolygon(clean + [clean[0]])
 
 
-def sample_face(face, deflection=.005):
-    """Ściana (z otworami) z ciężkich konturów B-spline jako ściana o brzegach łamanych (patrz sample_wire); inaczej ta sama ściana."""
+def sample_face(face, deflection=None):
+    """Ściana (z otworami) z ciężkich konturów B-spline albo z setek odcinków jako ściana o brzegach łamanych (patrz sample_wire);
+    inaczej ta sama ściana. Uproszczenie, które zmieniłoby pole albo dało niepoprawną ścianę, jest cofane (łamana bez upraszczania)."""
     outer, inner = face.outerWire(), list(face.innerWires())
-    if not any(_heavy_edge(e) for w in [outer, *inner] for e in w.Edges()):
+    wires = [outer, *inner]
+    if all(sample_wire(w, deflection) is w for w in wires):
         return face
-    try:
-        return cq.Face.makeFromWires(sample_wire(outer, deflection), [sample_wire(w, deflection) for w in inner])
-    except Exception:
-        return face
+    ref = sketch_area_mm2(face)
+    for simplify in (True, False):
+        try:
+            cand = cq.Face.makeFromWires(sample_wire(outer, deflection, simplify), [sample_wire(w, deflection, simplify) for w in inner])
+            if cand.isValid() and abs(abs(float(cand.Area())) - ref) <= .02 * ref + 1e-3:
+                return cand
+        except Exception:
+            continue
+    return face
 
 
 def sketch_area_mm2(face):
@@ -4458,15 +4515,26 @@ def _region_offset(closed, d):
     out = []
     groups = []
     for face in _regions_of(closed):
-        size = max(face.BoundingBox().DiagonalLength, 1e-3)
-        probe = min(1.0, size * .02)
-        base = abs(face.Area())
-        try:
-            grown = _region_area(_face_offset_wires(face, probe))
-        except Exception:
-            grown = base
-        sign = 1.0 if grown >= base else -1.0
-        res = _face_offset_wires(face, sign * d)
+        if float(face.normalAt().z) < 0:
+            face = cq.Face(face.wrapped.Reversed())          # szkic liczony w płaszczyźnie XY: ściana patrzy w +Z, wtedy dodatni ofset powiększa materiał
+        res = _face_offset_wires(face, d)
+        if not res:                  # drugi sposób: znak z próbnego odsunięcia (pole rośnie albo maleje)
+            size = max(face.BoundingBox().DiagonalLength, 1e-3)
+            probe = min(1.0, size * .02)
+            try:
+                grown = _region_area(_face_offset_wires(face, probe))
+            except Exception:
+                grown = 0.0
+            sign = 1.0 if grown >= abs(face.Area()) else -1.0
+            res = _face_offset_wires(face, sign * d)
+        if not res:                  # trzeci: każdy obrys osobno (zewnętrzny rośnie, otwory maleją)
+            outer = face.outerWire()
+            for w in [outer, *face.innerWires()]:
+                try:
+                    sign = _outside_sign(w, 'XY') * (1.0 if w is outer or w.isSame(outer) else -1.0)
+                    res += _raw_offset(w, 'XY', sign * d)
+                except Exception:
+                    continue
         if not res:
             raise CadError(f"Ofset {abs(d):g} mm do wewnątrz jest większy niż sam kształt." if d < 0 else "Nie udało się odsunąć kształtu.")
         groups.append(res)
