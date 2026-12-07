@@ -3479,7 +3479,11 @@ def _rdp(points, tol):
     return [points[i] for i in range(n) if keep[i]]
 
 
-def sample_wire(wire, deflection=None, simplify=True):
+def _curved_edge(edge):
+    return edge.geomType() not in ('LINE', 'CIRCLE')
+
+
+def sample_wire(wire, deflection=None, simplify=True, curved=False):
     """Drut z ciężkimi krzywymi B-spline (kontur z obrazu: setki biegunów) albo z setkami odcinków jako uproszczona łamana
     (odchyłka SIMPLIFY_TOL mm). Pozostałe druty bez zmian. Narzędzia z takich konturów liczą się w operacjach Boolean wielokrotnie
     szybciej, nie sypią się na wspólnych brzegach sąsiednich obszarów, a objętość całkuje się dokładnie (całkowanie GProp po ścianach
@@ -3488,8 +3492,9 @@ def sample_wire(wire, deflection=None, simplify=True):
     from OCP.GCPnts import GCPnts_QuasiUniformDeflection
     deflection = SIMPLIFY_TOL if deflection is None else deflection
     edges = wire.Edges()
-    heavy = any(_heavy_edge(e) for e in edges)
-    many = len(edges) >= SIMPLIFY_EDGES and all(e.geomType() == 'LINE' for e in edges)
+    flat = _curved_edge if curved else _heavy_edge          # curved: każda krzywa poza prostą i okręgiem (np. litery) na łamaną
+    heavy = any(flat(e) for e in edges)
+    many = not curved and len(edges) >= SIMPLIFY_EDGES and all(e.geomType() == 'LINE' for e in edges)
     if not heavy and not many:
         return wire
     from OCP.BRepTools import BRepTools_WireExplorer
@@ -3502,7 +3507,7 @@ def sample_wire(wire, deflection=None, simplify=True):
         return wire
     points = []
     for e in ordered:            # kolejność obiegu drutu; krawędź odwrócona względem obiegu - punkty od końca
-        if _heavy_edge(e):
+        if flat(e):
             adaptor = BRepAdaptor_Curve(e.wrapped)
             sampler = GCPnts_QuasiUniformDeflection(adaptor, float(deflection))
             if not sampler.IsDone():
@@ -4497,9 +4502,205 @@ def _regions_of(closed):
     return regions
 
 
+OFFSET_FLAT_TOLS = (.01, .02, .005, .05, .1, .2)          # kolejne odchyłki łamanej: OCCT bywa wrażliwy na gęstość wierzchołków
+
+
+def _up(face):
+    """Ściana patrząca w +Z (dla szkicu w XY dodatni ofset powiększa wtedy materiał)."""
+    return cq.Face(face.wrapped.Reversed()) if float(face.normalAt().z) < 0 else face
+
+
+def _wire_points(wire, step=.25, cap=600):
+    pts = []
+    for e in wire.Edges():
+        n = int(min(cap, max(2, e.Length() / step + 1)))
+        pts += [e.positionAt(t).toTuple()[:2] for t in np.linspace(0, 1, n)]
+    return np.array(pts, float)
+
+
+def _inradius(wire, n=36):
+    """Przybliżony promień największego koła wpisanego w zamknięty obrys (siatka n x n punktów wewnątrz): do oceny,
+    czy zmniejszany o d otwór powinien jeszcze istnieć."""
+    pts = _wire_points(wire, step=.15, cap=800)
+    x0, y0 = pts.min(axis=0)
+    x1, y1 = pts.max(axis=0)
+    gx, gy = np.meshgrid(np.linspace(x0, x1, n), np.linspace(y0, y1, n))
+    g = np.column_stack([gx.ravel(), gy.ravel()])
+    inside = np.zeros(len(g), bool)
+    a, b = pts, np.roll(pts, -1, axis=0)
+    for (ax, ay), (bx, by) in zip(a, b):          # parzystość przecięć promienia w prawo
+        cond = (ay > g[:, 1]) != (by > g[:, 1])
+        with np.errstate(divide='ignore', invalid='ignore'):
+            xi = ax + (g[:, 1] - ay) * (bx - ax) / (by - ay)
+        inside ^= cond & (g[:, 0] < xi)
+    if not inside.any():
+        return 0.0
+    g = g[inside]
+    best = 0.0
+    for i in range(0, len(g), 200):
+        best = max(best, float(np.linalg.norm(g[i:i + 200, None, :] - pts[None, :, :], axis=2).min(axis=1).max()))
+    return best
+
+
+def _offset_clean(src_wires, res_faces, d):
+    """Sprawdzenie wyniku odsunięcia: każdy punkt nowego obrysu leży nie bliżej niż |d| od obrysu źródłowego (z zapasem na
+    próbkowanie). Wąskie, zanikające kształty OCCT zwraca jako śmieciowe pętle - te nie przechodzą."""
+    src = np.vstack([_wire_points(w) for w in src_wires])
+    lim = abs(d) * .97 - .02
+    for f in res_faces:
+        for w in [f.outerWire(), *f.innerWires()]:
+            pts = _wire_points(w)
+            for i in range(0, len(pts), 300):
+                if float(np.linalg.norm(pts[i:i + 300, None, :] - src[None, :, :], axis=2).min()) < lim:
+                    return False
+    return True
+
+
+def _simple_offset_faces(face, d, sharp=None):
+    """Ofset ściany bez otworów (jeden obrys): lista ścian wyniku. Pusta, gdy kształt zanika albo OCCT zawodzi.
+    sharp: True - tylko ostre narożniki, False - tylko zaokrąglone, None - ostre, a gdy się nie uda zaokrąglone."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+    from OCP.GeomAbs import GeomAbs_Intersection, GeomAbs_Arc
+    for join in {True: (GeomAbs_Intersection,), False: (GeomAbs_Arc,)}.get(sharp, (GeomAbs_Intersection, GeomAbs_Arc)):
+        maker = BRepOffsetAPI_MakeOffset(face.wrapped, join)
+        maker.Perform(float(d))
+        if not maker.IsDone():
+            continue
+        try:
+            res = cq.Shape.cast(maker.Shape())
+        except Exception:
+            continue
+        wires = [w for w in (res.Wires() if hasattr(res, 'Wires') else []) if w.IsClosed() and w.Length() > 1e-6]
+        faces = []
+        for w in wires:
+            try:
+                faces.append(_up(cq.Face.makeFromWires(w)))
+            except Exception:
+                faces = []
+                break
+        if faces:
+            return faces
+    return []
+
+
+def _offset_steps(face, d, sharp, steps):
+    """Ofset ściany o d, a przy steps > 1 w kilku mniejszych krokach (z zaokrąglonymi narożnikami kroki się składają dokładnie):
+    złożone kontury z wąskimi szczelinami OCCT odsuwa pewniej po trochu niż jednym dużym skokiem."""
+    if steps <= 1:
+        return _simple_offset_faces(face, d, sharp)
+    faces = [face]
+    for _ in range(steps):
+        nxt = []
+        for f in faces:
+            nxt += [g for g in _simple_offset_faces(f, d / steps, False) if g.isValid()]
+        faces = nxt
+        if not faces:
+            return []
+    return faces
+
+
+def _robust_face_offset_faces(face, d):
+    """Ściany wyniku odsunięcia (zewnętrzny obrys + otwory każdej) albo [] - patrz _robust_face_offset_at."""
+    for sharp, steps in ((True, 1), (False, 1), (False, 3), (False, 8)):          # ostre narożniki, a gdy OCCT nie da czystego wyniku - zaokrąglone, w końcu po trochu
+        for tol in OFFSET_FLAT_TOLS:
+            try:
+                faces = _robust_face_offset_at(face, d, tol, sharp, steps)
+            except Exception:
+                faces = []
+            if faces:
+                return faces
+    return []
+
+
+def _wires_of_faces(faces):
+    out = []
+    for f in faces:
+        out += [f.outerWire(), *[w for w in f.innerWires() if w.IsClosed()]]
+    return out
+
+
+def _robust_face_offset(face, d):
+    return _wires_of_faces(_robust_face_offset_faces(face, d))
+
+
+def _robust_face_offset_at(face, d, tol, sharp=True, steps=1):
+    """Ofset ściany z krzywymi (litery, kontury z obrazu), na którym OCCT zawodzi albo zwraca urwane druty: krzywe zamieniane na
+    drobną łamaną (odchyłka OFFSET_FLAT_TOL), zewnętrzny obrys i każdy otwór odsuwane osobno (to OCCT liczy pewnie), a wynik
+    składany operacją na ścianach - otwór, który się domyka, po prostu znika. Zwraca druty (zewnętrzne i wewnętrzne) albo []."""
+    face = _up(face)
+    outer = sample_wire(_to_world(face.outerWire()), tol, simplify=False, curved=True)
+    inner = [sample_wire(_to_world(w), tol, simplify=False, curved=True) for w in face.innerWires()]
+    of = cq.Face.makeFromWires(outer)
+    mats = _offset_steps(of, d, sharp, steps)
+    area = sum(abs(f.Area()) for f in mats)
+    if not mats or (d > 0 and area < .999 * abs(of.Area())) or (d < 0 and area > 1.001 * abs(of.Area())):          # wynik w złą stronę = błąd OCCT
+        return []
+    fixed = []
+    for f in mats:
+        if not f.isValid():          # obrys sam się przecina (zamykająca się wąska szczelina): naprawa, a gdy nie pomoże - kolejna odchyłka łamanej
+            try:
+                f = f.fix()
+            except Exception:
+                return []
+            if not f.isValid():
+                return []
+        fixed += [x for x in f.Faces() if abs(x.Area()) > 1e-6]
+    if len(fixed) > 1:          # kawałki po naprawie (pętla z zamkniętej szczeliny leży w materiale) wchłania suma
+        try:
+            united = _union_faces(fixed)
+        except Exception:
+            united = []
+        if united:
+            fixed = united
+    mats = []
+    for f in fixed:          # pętle po naprawie, których brzeg wchodzi w materiał (zamknięta szczelina), nie są otworami
+        keep = [w for w in f.innerWires() if w.IsClosed() and _offset_clean([outer], [cq.Face.makeFromWires(w)], d)]
+        mats.append(f if len(keep) == len(f.innerWires()) else cq.Face.makeFromWires(f.outerWire(), keep))
+    if not mats or not _offset_clean([outer], [cq.Face.makeFromWires(m.outerWire()) for m in mats], d):
+        return []
+    holes = []
+    for w in inner:
+        hf = _up(cq.Face.makeFromWires(w))
+        hb = hf.BoundingBox()
+        got = [g for g in _offset_steps(hf, -d, sharp, steps) if g.isValid() and abs(g.Area()) > .05 and min(g.BoundingBox().xlen, g.BoundingBox().ylen) > .05]          # pyłek z domykającego się otworu pomijany
+        got = [g for g in got if _offset_clean([w], [g], d)]          # zanikający otwór bywa śmieciową pętlą
+        if d > 0:          # otwór się zmniejsza: wynik musi leżeć w dawnym otworze, inaczej to śmieć z OCCT (zanikający otwór)
+            got = [g for g in got if abs(g.Area()) <= 1.001 * abs(hf.Area()) and g.BoundingBox().xmin >= hb.xmin - 1e-3 and g.BoundingBox().xmax <= hb.xmax + 1e-3
+                   and g.BoundingBox().ymin >= hb.ymin - 1e-3 and g.BoundingBox().ymax <= hb.ymax + 1e-3]
+        else:
+            got = [g for g in got if abs(g.Area()) >= .999 * abs(hf.Area())]
+        if not got:
+            if d > 0 and _inradius(w) > d * 1.15 + .1:          # otwór powinien przetrwać (mieści koło większe niż d) - OCCT zawiódł, nie zanikł
+                return []
+            if d < 0:
+                return []
+        holes += got
+    faces = []
+    for m in mats:
+        try:
+            piece = m.cut(*holes) if holes else m
+            faces += [f for f in piece.Faces() if abs(f.Area()) > 1e-6]
+        except Exception:
+            return []
+    if not faces or not all(f.isValid() for f in faces):
+        return []
+    return faces
+
+
+def _has_curves(face):
+    return any(_curved_edge(e) for w in [face.outerWire(), *face.innerWires()] for e in w.Edges())
+
+
 def _face_offset_wires(face, d):
     from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
     from OCP.GeomAbs import GeomAbs_Intersection, GeomAbs_Arc
+    if True:          # także wielokąty: OCCT potrafi dać z nich nieważny obrys (zamykająca się szczelina), a ta droga to sprawdza i naprawia
+        try:
+            wires = _robust_face_offset(face, d)
+        except Exception:
+            wires = []
+        if wires:
+            return wires
     for join in (GeomAbs_Intersection, GeomAbs_Arc):         # ostre narożniki; gdy OCCT zawiedzie (ściana z otworami do środka) - zaokrąglone
         maker = BRepOffsetAPI_MakeOffset(face.wrapped, join)
         maker.Perform(float(d))
@@ -4527,10 +4728,14 @@ def _region_offset(closed, d):
     są odsuwane jako jedna całość. d > 0 - na zewnątrz materiału."""
     out = []
     groups = []
+    face_groups = []
     for face in _regions_of(closed):
-        if float(face.normalAt().z) < 0:
-            face = cq.Face(face.wrapped.Reversed())          # szkic liczony w płaszczyźnie XY: ściana patrzy w +Z, wtedy dodatni ofset powiększa materiał
-        res = _face_offset_wires(face, d)
+        face = _up(face)          # szkic liczony w płaszczyźnie XY: ściana patrzy w +Z, wtedy dodatni ofset powiększa materiał
+        try:
+            fs = _robust_face_offset_faces(face, d)
+        except Exception:
+            fs = []
+        res = _wires_of_faces(fs) if fs else _face_offset_wires(face, d)
         if not res:                  # drugi sposób: znak z próbnego odsunięcia (pole rośnie albo maleje)
             size = max(face.BoundingBox().DiagonalLength, 1e-3)
             probe = min(1.0, size * .02)
@@ -4551,26 +4756,42 @@ def _region_offset(closed, d):
         if not res:
             raise CadError(f"Ofset {abs(d):g} mm do wewnątrz jest większy niż sam kształt." if d < 0 else "Nie udało się odsunąć kształtu.")
         groups.append(res)
+        face_groups.append(fs or None)
         out.extend(res)
-    return _merge_offsets(groups) if d > 0 and len(groups) > 1 else out
+    return _merge_offsets(groups, face_groups) if d > 0 and len(groups) > 1 else out
 
 
-def _merge_offsets(groups):
+def _union_faces(faces):
+    """Suma płaskich ścian leżących w XY (z = 0), także z nakładającymi się i wspólnoliniowymi brzegami (litery w jednym wierszu mają
+    wspólną linię podstawy): ściany stają się cienkimi bryłami, bryły łączy Fuse (to w 3D jest odporne, a Fuse samych ścian zwraca
+    nieważny wynik), a wynikiem jest dolna ściana sumy. Pusta lista, gdy się nie udało."""
+    faces = [_up(f) for f in faces]
+    solids = [cq.Solid.extrudeLinear(f, cq.Vector(0, 0, 1)) for f in faces]
+    fused = solids[0].fuse(*solids[1:]).clean() if len(solids) > 1 else solids[0]
+    if not fused.isValid():
+        return []
+    return [f for f in fused.Faces() if abs(float(f.normalAt().z)) > .99 and abs(float(f.Center().z)) < 1e-6 and abs(f.Area()) > 1e-9]
+
+
+def _merge_offsets(groups, face_groups=None):
     """Odsunięte na zewnątrz obszary (np. litery napisu), które się stykają albo nakładają, dają jeden wspólny obrys; rozłączne zostają osobne."""
     flat = [w for g in groups for w in g]
     try:
         faces = []
-        for g in groups:
-            g = sorted(g, key=lambda w: -_wire_area(w))
-            faces.append(cq.Face.makeFromWires(g[0], g[1:]))
-        n0 = np.array(faces[0].normalAt().toTuple(), float)
-        same = [f if float(np.dot(np.array(f.normalAt().toTuple(), float), n0)) > 0 else cq.Face(f.wrapped.Reversed()) for f in faces]
-        merged = [f for f in same[0].fuse(*same[1:]).clean().Faces() if abs(f.Area()) > 1e-9]
-        if not merged or abs(sum(f.Area() for f in merged)) < .999 * max(abs(f.Area()) for f in same):
+        for n, g in enumerate(groups):
+            known = face_groups[n] if face_groups else None
+            faces += [_up(f) for f in (known or profile_faces(compound(g))) if isinstance(f, cq.Face)]
+        if not faces:
+            return flat
+        merged = _union_faces(faces)
+        if not merged:
+            return flat
+        area = sum(abs(f.Area()) for f in merged)          # suma: co najmniej największy obszar i najwyżej wszystkie razem
+        if area < .999 * max(abs(f.Area()) for f in faces) or area > 1.001 * sum(abs(f.Area()) for f in faces):
             return flat
         out = []
         for f in merged:
-            out += [f.outerWire(), *f.innerWires()]
+            out += [f.outerWire(), *[w for w in f.innerWires() if w.IsClosed()]]
         return out
     except Exception:
         return flat
@@ -4597,16 +4818,13 @@ def _sketch_offset_xy(shape, d):
     closed = [w for w in wires_all if w.IsClosed()]
     open_ = [w for w in wires_all if not w.IsClosed()]
     out = []
-    if len(closed) > 1 or (closed and open_):
+    if closed:
         try:
             out.extend(_region_offset(closed, d))
         except Exception:
             # nowy sposób (obszary z otworami, wspólny obrys) zawiódł na trudnym kształcie - dawne liczenie po obrysach
             groups = _legacy_wire_offset(closed, d)
             out.extend(_merge_offsets(groups) if d > 0 and len(groups) > 1 else [w for g in groups for w in g])
-    else:
-        for g in _legacy_wire_offset(closed, d):
-            out.extend(g)
     for g in _legacy_wire_offset(open_, d):
         out.extend(g)
     return out

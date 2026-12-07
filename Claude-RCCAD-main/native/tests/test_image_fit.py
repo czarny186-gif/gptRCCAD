@@ -213,3 +213,74 @@ class DanglingEdgeRegionTests(unittest.TestCase):
         self.assertAlmostEqual(faces[0].Area(), 900.0, 3)
         solid = kernel.extrude_face(faces[0], (0, 0, 1), 2.0)
         self.assertAlmostEqual(solid.Volume(), 1800.0, 2)
+
+
+def _spline_letter(frame, x, hole=True):
+    """„Litera” o krzywych B-spline (jak kontur z czcionki): owal z owalnym otworem."""
+    def ring(cx, cy, rx, ry, n=14):
+        pts = [cq.Vector(cx + rx * math.cos(2 * math.pi * i / n) * (1 + .08 * math.sin(3 * i)), cy + ry * math.sin(2 * math.pi * i / n), 0) for i in range(n)]
+        return cq.Wire.assembleEdges([cq.Edge.makeSpline(pts, periodic=True)])
+    out = [ring(x, 0, 5, 8)]
+    if hole:
+        out.append(ring(x, 0, 2, 4, 10))
+    return out
+
+
+class SplineLetterOffsetTests(unittest.TestCase):
+    """Ofset napisu z krzywych (litery): OCCT zwracał dla nich puste wyniki albo nieważne obrysy, a litery po ofsecie nie łączyły się w jeden obrys."""
+
+    def _check(self, out, source, d):
+        self.assertTrue(out)
+        self.assertTrue(all(w.IsClosed() for w in out))
+        src = np.vstack([kernel._wire_points(w) for w in source])
+        for w in out:
+            pts = kernel._wire_points(w)
+            near = min(float(np.linalg.norm(pts[i:i + 200, None, :] - src[None, :, :], axis=2).min()) for i in range(0, len(pts), 200))
+            self.assertGreater(near, abs(d) * .95 - .05)          # żaden punkt obrysu nie wchodzi w kształt
+
+    def test_letters_offset_small_and_large(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        wires = [w for x in (0, 13, 26, 39) for w in _spline_letter(frame, x)]
+        joined = kernel.sketch_join([cq.Compound.makeCompound([w]) for w in wires])
+        for d in (.5, 2.0, 6.0):
+            out = kernel.sketch_offset(joined, frame, d)
+            self._check(out, wires, d)
+            if d >= 2.0:          # litery z odstępem 3 mm zlewają się w jeden obrys
+                width = joined.BoundingBox().xlen
+                self.assertEqual(len([w for w in out if w.BoundingBox().xlen > .9 * width]), 1)
+            if d >= 6.0:          # otwory 4 mm szerokości zanikają
+                self.assertEqual(len(out), 1)
+
+    def test_negative_offset_shrinks_letters_and_grows_holes(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        wires = [w for x in (0, 13) for w in _spline_letter(frame, x)]
+        joined = kernel.sketch_join([cq.Compound.makeCompound([w]) for w in wires])
+        out = kernel.sketch_offset(joined, frame, -.5)
+        self._check(out, wires, -.5)
+        self.assertEqual(len(out), 4)
+
+    def test_narrow_slit_closing_gives_valid_outline(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        # szczelina 1,2 mm w kształcie litery: po ofsecie 2 mm zamyka się (OCCT daje z niej nieważny obrys)
+        pts = [(0, 0), (10, 0), (10, 8), (6.6, 8), (6.6, 3), (5.4, 3), (5.4, 8), (0, 8)]
+        shape = kernel.polyline(frame, pts, closed=True)
+        out = kernel.sketch_offset(shape, frame, 2.0)
+        self.assertEqual(len(out), 1)
+        face = cq.Face.makeFromWires(out[0])
+        self.assertTrue(face.isValid())
+        self.assertAlmostEqual(face.Area(), 14 * 12, 1)          # szczelina znika: prostokąt 10x8 odsunięty o 2 mm
+
+    def test_real_text_in_several_fonts(self):
+        frame = kernel.face_frame((0, 0, 0), (0, 0, 1))
+        for font in ('Arial', 'DejaVu Sans', 'Times New Roman', 'Courier New'):
+            try:
+                wires = kernel.text_shape(frame, 'Radek', 0, 0, size=20, font=font)
+            except Exception:
+                continue
+            joined = kernel.sketch_join([cq.Compound.makeCompound([w]) for w in wires])
+            for d in (.5, 2.0, 5.0):
+                out = kernel.sketch_offset(joined, frame, d)
+                self.assertTrue(out and all(w.IsClosed() for w in out), f'{font} {d}')
+                if d >= 2.0:
+                    width = joined.BoundingBox().xlen
+                    self.assertEqual(len([w for w in out if w.BoundingBox().xlen > .9 * width]), 1, f'{font} {d}')
