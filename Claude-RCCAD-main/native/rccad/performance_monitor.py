@@ -71,6 +71,10 @@ class PerformanceMonitor(QDialog):
         save = QPushButton('Zapisz raport JSON…', self)
         save.clicked.connect(self.save)
         layout.addWidget(save)
+        report = QPushButton('Raport z dziennika operacji…', self)
+        report.setToolTip('Zestawienie czasów wszystkich operacji, podglądów, zacięć okna i uruchomień z dziennika activity.log')
+        report.clicked.connect(self.save_log_report)
+        layout.addWidget(report)
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
         self.timer.timeout.connect(self.update_report)
@@ -130,3 +134,23 @@ class PerformanceMonitor(QDialog):
                 Path(path).write_text(self.text.toPlainText() + '\n', encoding='utf-8')
             except OSError as exc:
                 self.studio.toast(str(exc), 5000)
+
+    def save_log_report(self):
+        """Raport Markdown z dzienników activity.log / activity.old: gdzie ucieka czas i od czego zacząć optymalizację."""
+        from . import activity, perfreport
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        folder = activity.folder
+        if not folder:
+            self.studio.toast('Brak dziennika operacji.', 4000)
+            return
+        try:
+            text = perfreport.build(folder)
+            path = Path(folder) / 'raport-wydajnosci.md'
+            path.write_text(text, encoding='utf-8')
+        except Exception as exc:
+            self.studio.toast(f'Raportu nie udało się zapisać: {exc}', 6000)
+            return
+        self.studio.toast(f'Raport zapisany: {path}', 8000)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

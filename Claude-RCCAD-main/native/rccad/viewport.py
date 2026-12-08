@@ -921,9 +921,6 @@ class CadView(gl.GLViewWidget):
     def paintGL(self):
         samples = self.frame_samples
         detail = self.adaptive_detail
-        if samples is None and detail is None:
-            super().paintGL()
-            return
         start = time.perf_counter()
         super().paintGL()
         end = time.perf_counter()
@@ -931,6 +928,20 @@ class CadView(gl.GLViewWidget):
             samples.record(start, end)
         if detail is not None:
             detail.frame_rendered(end - start)
+        try:                                  # dziennik: wolne klatki i karta graficzna (raz) - raport wydajności
+            from . import activity
+            if not self.__dict__.get('_gl_logged'):
+                self._gl_logged = True
+                self._frame_log = activity.Frames()
+                try:
+                    from OpenGL import GL
+                    text = lambda name: (GL.glGetString(name) or b'').decode('utf-8', 'replace')
+                    activity.system_info(f'{text(GL.GL_RENDERER)} ({text(GL.GL_VENDOR)}), OpenGL {text(GL.GL_VERSION)}')
+                except Exception:
+                    activity.system_info()
+            self._frame_log.record(end - start, lambda: sum(len(b.mesh.triangles) for b in self.bodies if b.visible and b.mesh is not None))
+        except Exception:
+            pass
 
     DENSITY_PX = {1: 3.0, 2: 1.7, 3: 1.0, 4: .6, 5: .4}      # gęstość -> mnożnik minimalnego odstępu linii w pikselach
 

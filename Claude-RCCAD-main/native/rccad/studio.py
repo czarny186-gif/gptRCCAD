@@ -282,6 +282,8 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
         self._ex_spec_timer.setSingleShot(True)
         self._ex_spec_timer.setInterval(self.EX_SPECULATE_MS)
         self._ex_spec_timer.timeout.connect(lambda: self._extrude_speculate())
+        self._watchdog = activity.Watchdog(self)         # zapis zacięć okna (>0,25 s) do raportu wydajności
+        QTimer.singleShot(3000, self._watchdog.start)      # po starcie okna: budowa okna nie jest zacięciem
         self._warm_timer = QTimer(self)
         self._warm_timer.setSingleShot(True)
         self._warm_timer.setInterval(400)
@@ -3627,7 +3629,16 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
         body = self.document.get(self.off['id']) if self.off else None
         if body is None:
             raise kernel.CadError('Kliknij kształt szkicu.')
-        return body, kernel.sketch_offset(body.shape, body.plane, self._off_signed())
+        value = self._off_signed()
+        cache = self.__dict__.get('_off_cache')
+        if cache is not None and cache[0] is body.shape and cache[1] == value and cache[2] is body.plane:
+            return body, cache[3]               # podgląd już policzył ten sam ofset - zatwierdzenie nie liczy go drugi raz
+        t_start = time.monotonic()
+        wires = kernel.sketch_offset(body.shape, body.plane, value)
+        if time.monotonic() - t_start > .15:
+            activity.note(f'ofset: liczenie {time.monotonic() - t_start:.2f} s | odsunięcie={value:g} | krawędzie={len(body.shape.Edges())}')
+        self._off_cache = (body.shape, value, body.plane, wires)
+        return body, wires
 
     def _off_update(self, handle=True):
         if self.off is None:
@@ -3670,13 +3681,18 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
     def apply_offset(self):
         if self.busy or self.off is None:
             return
+        t_start = time.monotonic()
+        activity.operation('operacja', 'Ofset', self.document.bodies, self.selected)
         try:
             body, wires = self._off_result()
         except kernel.CadError as exc:
+            activity.finished('operacja', 'Ofset', t_start, False, str(exc)[:200])
             self.toast(str(exc))
             return
+        activity.finished('operacja', 'Ofset', t_start, True, 'w wątku okna')
         self._off_clear()
         import cadquery as cq
+        activity.note(f'ofset: wynik gotowy | kształty={len(wires)}')
         self.create_sketch([cq.Compound.makeCompound(wires)] if len(wires) > 1 else wires, 'Ofset')       # połączony szkic = jeden ofset (jeden szkic), nie osobny szkic na każdy obrys
 
     # ---------- zaokrąglenie / faza narożników szkicu ----------

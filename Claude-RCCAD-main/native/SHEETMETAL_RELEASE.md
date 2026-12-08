@@ -1807,3 +1807,8 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.125
 - Instalator dla Windows (RCCAD-Desktop-Setup.exe): instalacja na koncie użytkownika bez uprawnień administratora, skrót w menu Start (opcjonalnie na pulpicie), wpis w „Aplikacje i funkcje” i odinstalowanie. Wersja przenośna (ZIP) nadal jest dostępna.
+
+## 0.5.126
+- Raport wydajności: przycisk „Raport z dziennika operacji…” w oknie Plik → Wydajność… zapisuje `raport-wydajnosci.md` obok dziennika (`%LOCALAPPDATA%\RCCAD`) i go otwiera: gdzie ucieka czas (według łącznego czasu operacji i podglądów), 25 najwolniejszych operacji ze sceną i pamięcią, zacięcia okna, wolne klatki widoku, zadania w tle, czas uruchamiania. Ten sam raport z wiersza poleceń: `python -m rccad.perfreport [folder]`.
+- Dziennik zapisuje więcej: linię o sprzęcie i karcie graficznej, zacięcia okna dłuższe niż 0,25 s (z ostatnią czynnością przed nimi), wolne klatki widoku (> 50 ms) oraz ofset (czas liczenia w wątku okna).
+- Ofset szkicu: zatwierdzenie używa wyniku policzonego już w podglądzie, zamiast liczyć go drugi raz (przy połączonym napisie to połowa czasu).
