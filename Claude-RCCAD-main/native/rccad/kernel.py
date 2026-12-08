@@ -442,18 +442,28 @@ def bounds(shape):
 
 
 _CQ_BOUNDING_BOX = cq.Shape.BoundingBox
+_BBOXES = {}
 
 
 def _cached_bounding_box(self, tolerance=None):
     """Shape.BoundingBox() z pamięcią podręczną: CadQuery liczy je za każdym razem od nowa (AddOptimal po wszystkich ścianach - kilka
     ms na bryle z setkami ścian), a przeliczanie historii i podgląd pytają o te same kształty tysiące razy. Kształty się nie zmieniają,
     więc wymiar liczy się raz na kształt (bounds); z jawną tolerancją - jak dawniej."""
-    if tolerance is None:
-        try:
-            return bounds(self)
-        except Exception:
-            pass
-    return _CQ_BOUNDING_BOX(self, tolerance)
+    if tolerance is not None:
+        return _CQ_BOUNDING_BOX(self, tolerance)
+    import weakref
+    key = id(self)
+    hit = _BBOXES.get(key)
+    if hit is not None and hit[0]() is self:
+        return hit[1]
+    result = _CQ_BOUNDING_BOX(self)                      # dokładnie ten sam wynik co dawniej (z siatką, jeśli jest)
+    try:
+        if len(_BBOXES) > 4096:
+            _BBOXES.clear()
+        _BBOXES[key] = (weakref.ref(self), result)
+    except TypeError:
+        pass
+    return result
 
 
 cq.Shape.BoundingBox = _cached_bounding_box
