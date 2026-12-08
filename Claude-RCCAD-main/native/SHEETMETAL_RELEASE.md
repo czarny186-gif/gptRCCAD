@@ -1812,3 +1812,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 - Raport wydajności: przycisk „Raport z dziennika operacji…” w oknie Plik → Wydajność… zapisuje `raport-wydajnosci.md` obok dziennika (`%LOCALAPPDATA%\RCCAD`) i go otwiera: gdzie ucieka czas (według łącznego czasu operacji i podglądów), 25 najwolniejszych operacji ze sceną i pamięcią, zacięcia okna, wolne klatki widoku, zadania w tle, czas uruchamiania. Ten sam raport z wiersza poleceń: `python -m rccad.perfreport [folder]`.
 - Dziennik zapisuje więcej: linię o sprzęcie i karcie graficznej, zacięcia okna dłuższe niż 0,25 s (z ostatnią czynnością przed nimi), wolne klatki widoku (> 50 ms) oraz ofset (czas liczenia w wątku okna).
 - Ofset szkicu: zatwierdzenie używa wyniku policzonego już w podglądzie, zamiast liczyć go drugi raz (przy połączonym napisie to połowa czasu).
+
+## 0.5.127
+- Podejrzenie przyczyny nagłych zamknięć programu (Windows 0xc0000374, uszkodzenie sterty): wynik wyciągnięcia/zmiany liczony „na zapas” w wątku, gdy okno dalej używa tych samych kształtów OCCT. Awaria w `crash.log` zbiega się co do sekundy z końcem takiego zadania. Liczenie na zapas jest wyłączone (Zastosuj liczy wynik jak zwykle, może być wolniejsze przy ciężkich operacjach). Włączenie do testów: `RCCAD_SPECULATE=1`.

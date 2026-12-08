@@ -277,11 +277,11 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
         self._mod_spec_timer = QTimer(self)         # zaokrąglenie / faza: wynik całej bryły liczony w tle przed Zastosuj
         self._mod_spec_timer.setSingleShot(True)
         self._mod_spec_timer.setInterval(self.EX_SPECULATE_MS)
-        self._mod_spec_timer.timeout.connect(lambda: self._mod_speculate())
+        self._mod_spec_timer.timeout.connect(lambda: self.SPECULATE_AUTO and self._mod_speculate())
         self._ex_spec_timer = QTimer(self)          # wyciągnięcie / wycięcie: dokładny wynik liczony w tle przed Zastosuj
         self._ex_spec_timer.setSingleShot(True)
         self._ex_spec_timer.setInterval(self.EX_SPECULATE_MS)
-        self._ex_spec_timer.timeout.connect(lambda: self._extrude_speculate())
+        self._ex_spec_timer.timeout.connect(lambda: self.SPECULATE_AUTO and self._extrude_speculate())
         self._watchdog = activity.Watchdog(self)         # zapis zacięć okna (>0,25 s) do raportu wydajności
         QTimer.singleShot(3000, self._watchdog.start)      # po starcie okna: budowa okna nie jest zacięciem
         self._warm_timer = QTimer(self)
@@ -5631,6 +5631,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
         label = {'cut': 'Wycięcie', 'join': 'Wyciągnięcie (dodaj)', 'intersect': 'Część wspólna'}.get(op, 'Wyciągnięcie')
         return key, build, label, op
 
+    # Liczenie wyniku "na zapas" w wątku, gdy okno dalej pracuje na tych samych kształtach OCCT, jest podejrzane o korupcję sterty
+    # (0xc0000374 w crash.log dokładnie w chwili końca takiego zadania) - wyłączone, dopóki nie będzie odizolowane od okna.
+    SPECULATE_AUTO = os.environ.get('RCCAD_SPECULATE') == '1'
     EX_SPECULATE_MS = 450         # po tylu ms bez zmian ustawień wynik wyciągnięcia liczy się w tle, zanim klikniesz Zastosuj
 
     def _extrude_speculate(self):
