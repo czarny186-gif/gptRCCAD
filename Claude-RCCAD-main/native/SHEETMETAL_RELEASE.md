@@ -1804,3 +1804,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.124
 - Szybsze przeliczanie historii (plik „Breloki_Urodziny”: 63 kroki, ok. 42 s → ok. 28 s): obwiednie i objętości brył liczone raz na kształt (zamiast wielokrotnie), szybsze, nieco luźniejsze obwiednie w indeksach ścian i krawędzi, a analiza drobnych krawędzi przy fazowaniu i zaokrąglaniu zapamiętywana. Wyniki geometrii bez zmian.
+
+## 0.5.125
+- Instalator dla Windows (RCCAD-Desktop-Setup.exe): instalacja na koncie użytkownika bez uprawnień administratora, skrót w menu Start (opcjonalnie na pulpicie), wpis w „Aplikacje i funkcje” i odinstalowanie. Wersja przenośna (ZIP) nadal jest dostępna.

@@ -2,6 +2,11 @@ name: RCCAD Desktop - Windows EXE
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: 'Pomiń testy (tylko do szybkiego sprawdzenia pakietu/instalatora)'
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags: ['rccad-desktop-v*']
@@ -37,6 +42,7 @@ jobs:
           python -m pip check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native geometry and interface
+        if: ${{ inputs.skip_tests != true }}
         env:
           DIAG_FILE: ${{ runner.temp }}/rccad-test-diag.log
         run: |
@@ -62,6 +68,17 @@ jobs:
           if ($result.passed -ne $true -or $result.platform -notlike 'Windows*' -or $result.checks.Count -lt 30) {
             throw 'Self-test report did not confirm Windows readiness'
           }
+      - name: Build Windows installer
+        continue-on-error: true
+        run: |
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
+          $ver = python -c "import rccad;print(rccad.__version__)"
+          & $iscc "/DAppVersion=$ver" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'dist/RCCAD-Desktop-Setup.exe')) { throw 'Installer was not created' }
+          Get-FileHash 'dist/RCCAD-Desktop-Setup.exe' -Algorithm SHA256 | Format-List | Out-File 'dist/SHA256-Setup.txt'
       - name: Package portable application
         run: |
           Compress-Archive -Path 'dist/RCCAD Desktop' -DestinationPath 'dist/RCCAD-Desktop-Windows-x64.zip'
@@ -72,6 +89,8 @@ jobs:
           path: |
             Claude-RCCAD-main/native/dist/RCCAD-Desktop-Windows-x64.zip
             Claude-RCCAD-main/native/dist/SHA256.txt
+            Claude-RCCAD-main/native/dist/RCCAD-Desktop-Setup.exe
+            Claude-RCCAD-main/native/dist/SHA256-Setup.txt
           if-no-files-found: error
 
   release:
