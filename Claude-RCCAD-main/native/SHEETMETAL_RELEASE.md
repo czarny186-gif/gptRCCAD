@@ -1801,3 +1801,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 - Ofset napisów i innych kształtów z krzywych (litery po „Połącz szkice”): dla większości czcionek OCCT zwracał pusty albo nieważny wynik i ofset od ok. 2 mm kończył się komunikatem „Nie udało się odsunąć kształtu”. Ofset liczy się teraz pewniej: krzywe liter zamieniane na drobną łamaną, zewnętrzny obrys i każdy otwór odsuwane osobno, wynik sprawdzany (żaden punkt nie wchodzi w kształt), zamykające się szczeliny naprawiane, a w razie potrzeby liczenie po trochu z zaokrąglonymi narożnikami.
 - Litery odsunięte tak, że się stykają, dają jeden wspólny obrys; otwory (w a, e, d, R…) zanikają, gdy ofset jest większy niż ich szerokość. Łączenie obszarów przez bryły zamiast Fuse na samych ścianach (litery w jednym wierszu mają wspólną linię podstawy, co wcześniej dawało nieważny wynik).
 - Sprawdzone na „Radek” i kilku innych napisach w 11 czcionkach (zwykłych i pogrubionych) dla ofsetów od −0,4 do 5 mm.
+
+## 0.5.124
+- Szybsze przeliczanie historii (plik „Breloki_Urodziny”: 63 kroki, ok. 42 s → ok. 28 s): obwiednie i objętości brył liczone raz na kształt (zamiast wielokrotnie), szybsze, nieco luźniejsze obwiednie w indeksach ścian i krawędzi, a analiza drobnych krawędzi przy fazowaniu i zaokrąglaniu zapamiętywana. Wyniki geometrii bez zmian.

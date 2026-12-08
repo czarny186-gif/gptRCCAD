@@ -441,6 +441,60 @@ def bounds(shape):
     return result
 
 
+_CQ_BOUNDING_BOX = cq.Shape.BoundingBox
+
+
+def _cached_bounding_box(self, tolerance=None):
+    """Shape.BoundingBox() z pamięcią podręczną: CadQuery liczy je za każdym razem od nowa (AddOptimal po wszystkich ścianach - kilka
+    ms na bryle z setkami ścian), a przeliczanie historii i podgląd pytają o te same kształty tysiące razy. Kształty się nie zmieniają,
+    więc wymiar liczy się raz na kształt (bounds); z jawną tolerancją - jak dawniej."""
+    if tolerance is None:
+        try:
+            return bounds(self)
+        except Exception:
+            pass
+    return _CQ_BOUNDING_BOX(self, tolerance)
+
+
+cq.Shape.BoundingBox = _cached_bounding_box
+
+_CQ_VOLUME = cq.Shape.Volume
+_VOLUMES = {}
+
+
+def _cached_volume(self, *args, **kwargs):
+    if args or kwargs:
+        return _CQ_VOLUME(self, *args, **kwargs)
+    """Shape.Volume() raz na kształt: całkowanie po bryle z setkami ścian to dziesiątki ms, a sprawdzenia poprawności (valid, Boolean,
+    porównania przed i po) pytają o tę samą bryłę kilka razy. Kształty się nie zmieniają, więc wystarczy policzyć raz."""
+    import weakref
+    key = id(self)
+    hit = _VOLUMES.get(key)
+    if hit is not None and hit[0]() is self:
+        return hit[1]
+    value = _CQ_VOLUME(self)
+    try:
+        if len(_VOLUMES) > 4096:
+            _VOLUMES.clear()
+        _VOLUMES[key] = (weakref.ref(self), value)
+    except TypeError:
+        pass
+    return value
+
+
+cq.Shape.Volume = _cached_volume
+
+
+def bounds_loose(shape):
+    """Prostopadłościan (nie mniejszy niż dokładny, o ułamek mm większy) policzony ok. 4 razy szybciej - do indeksów przestrzennych,
+    gdzie liczy się tylko, czy skrzynki mogą się przecinać."""
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape.wrapped, box, False)
+    if box.IsVoid():
+        return bounds(shape)
+    return cq.BoundBox(box)
+
+
 def remember_bounds(shape, lo, hi):
     """Zapamiętuje dokładny prostopadłościan kształtu policzony inaczej (np. koło zębate ze wzoru - gears.bounds), żeby
     bounds() nie liczyło go drugi raz z powierzchni B-spline."""
@@ -1200,27 +1254,56 @@ def _contours(mk, emap):
 TINY_EDGE = 0.05          # mm: krawędź krótsza niż to jest artefaktem (np. łącznik dwóch łuków w otworze gruszkowym)
 
 
-def with_tiny_wires(shape, indices):
-    """Zaznaczenie rozszerzone o resztę konturu ściany, gdy zawiera on mikro-krawędzie (< TINY_EDGE): kontur otworu gruszkowego
-    (dwa łuki połączone prostymi 0,01 mm) nie da się sfazować kawałkami - OpenCascade wymaga całego konturu naraz."""
-    try:
-        edges = shape.Edges()
-        ids = set(indices)
-        if not ids or any(i < 0 or i >= len(edges) for i in ids):
-            return sorted(ids)
-        emap = edge_index_map(shape)
-        tiny = {i for i, e in enumerate(edges) if e.Length() < TINY_EDGE}
-        if not tiny:
-            return sorted(ids)
-        extra = set()
+_TINY_GROUPS = {}
+
+
+def _tiny_groups(shape):
+    """(liczba krawędzi, zbiór mikro-krawędzi, kontury płaskich ścian zawierające mikro-krawędzie jako zbiory numerów krawędzi) - liczone
+    raz na kształt: zaokrąglenie / faza pyta o to kilka razy (zakres, pełne liczenie, ponowienie), a na bryle z tysiącem krawędzi
+    mierzenie ich długości i przeglądanie ścian to ułamek sekundy za każdym razem."""
+    import weakref
+    key = id(shape)
+    hit = _TINY_GROUPS.get(key)
+    if hit is not None and hit[0]() is shape:
+        return hit[1]
+    edges = shape.Edges()
+    emap = edge_index_map(shape)
+    tiny = {i for i, e in enumerate(edges) if e.Length() < TINY_EDGE}
+    groups = []
+    if tiny:
         for face in shape.Faces():
             if face.geomType() != "PLANE" or face.Area() < 1.0:
                 continue
             for wire in [face.outerWire(), *face.innerWires()]:
-                members = [emap.FindIndex(e.wrapped) - 1 for e in wire.Edges()]
-                members = [m for m in members if m >= 0]
-                if len(members) >= 3 and ids & set(members) and tiny & set(members):
-                    extra |= set(members)
+                members = {emap.FindIndex(e.wrapped) - 1 for e in wire.Edges()}
+                members.discard(-1)
+                members = {m for m in members if m >= 0}
+                if len(members) >= 3 and tiny & members:
+                    groups.append(members)
+    result = (len(edges), tiny, groups)
+    try:
+        if len(_TINY_GROUPS) > 64:
+            _TINY_GROUPS.clear()
+        _TINY_GROUPS[key] = (weakref.ref(shape), result)
+    except TypeError:
+        pass
+    return result
+
+
+def with_tiny_wires(shape, indices):
+    """Zaznaczenie rozszerzone o resztę konturu ściany, gdy zawiera on mikro-krawędzie (< TINY_EDGE): kontur otworu gruszkowego
+    (dwa łuki połączone prostymi 0,01 mm) nie da się sfazować kawałkami - OpenCascade wymaga całego konturu naraz."""
+    try:
+        ids = set(indices)
+        count, tiny, groups = _tiny_groups(shape)
+        if not ids or any(i < 0 or i >= count for i in ids):
+            return sorted(ids)
+        if not tiny:
+            return sorted(ids)
+        extra = set()
+        for members in groups:
+            if ids & members:
+                extra |= members
         return sorted(ids | extra)
     except Exception:
         return sorted(set(indices))
@@ -2905,7 +2988,7 @@ _FACE_INDEX=LRU(96*1024*1024,max_entries=128)
 def _face_index(shape):
     cached=_FACE_INDEX.get(id(shape))
     if cached is not None and cached[0] is shape:return cached[1:]
-    faces=shape.Faces();boxes=[bounds(face) for face in faces]
+    faces=shape.Faces();boxes=[bounds_loose(face) for face in faces]
     low=np.array([[b.xmin,b.ymin,b.zmin] for b in boxes]);high=np.array([[b.xmax,b.ymax,b.zmax] for b in boxes])
     bb=bounds(shape);size=float(np.linalg.norm([bb.xlen,bb.ylen,bb.zlen]))
     tree=BoundsTree(low,high);_FACE_INDEX[id(shape)]=(shape,faces,tree,size,low,high)
@@ -3344,7 +3427,7 @@ def coplanar_faces(plane, solids, tol=1e-4):
     out = []
     for solid in solids:
         try:
-            box = solid.BoundingBox()
+            box = bounds_loose(solid)
         except Exception:
             continue
         corners = np.array([[x, y, z] for x in (box.xmin, box.xmax) for y in (box.ymin, box.ymax) for z in (box.zmin, box.zmax)])
@@ -3369,7 +3452,7 @@ def split_by_faces(regions, faces):
     from OCP.BOPAlgo import BOPAlgo_Builder
     if not regions or not faces:
         return regions
-    boundaries=[bounds(e) for face in faces for e in face.Edges()]
+    boundaries=[bounds_loose(e) for face in faces for e in face.Edges()]
     tree=BoundsTree([[b.xmin,b.ymin,b.zmin] for b in boundaries],[[b.xmax,b.ymax,b.zmax] for b in boundaries])
     affected=set()
     for i,region in enumerate(regions):
