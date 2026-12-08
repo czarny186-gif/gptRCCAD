@@ -1399,7 +1399,7 @@ def _check_blend(before, result, mk, edges, size, kind):
     ok = is_valid(result)          # także dla ścian z wieloma otworami (kontrola z pominięciem kwadratowych przecięć obrysów)
     if ok:
         try:           # zaokrąglenie / faza tylko ujmuje materiał: wynik nie może wyjść poza ramkę bryły (zdegenerowane ściany psuły STEP)
-            b0, b1 = before.BoundingBox(), result.BoundingBox()
+            b0, b1 = bounds(before), bounds(result)        # dokładne (bez siatki), niezależne od stanu podglądu
             slack = max(1e-3, 1e-4 * max(b0.xlen, b0.ylen, b0.zlen))
             if (b1.xmin < b0.xmin - slack or b1.ymin < b0.ymin - slack or b1.zmin < b0.zmin - slack
                     or b1.xmax > b0.xmax + slack or b1.ymax > b0.ymax + slack or b1.zmax > b0.zmax + slack):
@@ -2079,7 +2079,7 @@ def repair_invalid_faces(shape):
                 and abs(v1 - v0) <= 0.02 * max(abs(v0), abs(v1))):
             return out
         # objętość wadliwej bryły bywa błędna (ściana poza bryłą) - wtedy liczy się tylko ramka i poprawność wyniku
-        b0, b1 = shape.BoundingBox(), out.BoundingBox()
+        b0, b1 = bounds(shape), bounds(out)
         if is_valid(out) and len(out.Solids()) == len(shape.Solids()) and v1 > 0 and b1.zlen <= b0.zlen + 1e-6 and b1.xlen <= b0.xlen + 1e-6 and b1.ylen <= b0.ylen + 1e-6:
             return out
     except Exception:
