@@ -1,5 +1,6 @@
 """Okno Studio: układ jak w HTML oraz przepływ szkic → wyciągnięcie → Boolean / zaokrąglenie / lustro."""
 import os, faulthandler
+os.environ.setdefault('RCCAD_SPECULATE', '1')         # testy sprawdzają logikę liczenia na zapas (w programie domyślnie wyłączone)
 os.environ.setdefault('RCCAD_IDLE_SAVE', '0')        # bez samoczynnego zapisu projektów w testach
 os.environ.setdefault('RCCAD_HISTORY_HOLD', '0')      # starsze testy: zmiany w historii przeliczane od razu (bez „Zatwierdź zmianę”)
 DIAG=open(os.environ.get("DIAG_FILE","diag_hang.txt"),"w")
