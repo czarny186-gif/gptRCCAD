@@ -5633,7 +5633,9 @@ class StudioWindow(StepEditTools, TiltTools, TwistTools, WebTools, CoilTools, Fa
 
     # Liczenie wyniku "na zapas" w wątku, gdy okno dalej pracuje na tych samych kształtach OCCT, jest podejrzane o korupcję sterty
     # (0xc0000374 w crash.log dokładnie w chwili końca takiego zadania) - wyłączone, dopóki nie będzie odizolowane od okna.
-    SPECULATE_AUTO = os.environ.get('RCCAD_SPECULATE') == '1'
+    @property
+    def SPECULATE_AUTO(self):
+        return os.environ.get('RCCAD_SPECULATE') == '1'          # sprawdzane na bieżąco (testy ustawiają po zaimportowaniu modułu)
     EX_SPECULATE_MS = 450         # po tylu ms bez zmian ustawień wynik wyciągnięcia liczy się w tle, zanim klikniesz Zastosuj
 
     def _extrude_speculate(self):
