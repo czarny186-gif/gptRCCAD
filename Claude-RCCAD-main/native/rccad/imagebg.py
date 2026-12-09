@@ -351,6 +351,91 @@ def resample_loop(points, spacing, minimum=8, maximum=360):
     return np.column_stack([np.interp(t, at, q[:, 0]), np.interp(t, at, q[:, 1])])
 
 
+def _simple_polygon(poly):
+    """Czy zamknięta łamana (N, 2) nie przecina samej siebie (odcinki nieprzylegające)."""
+    a = poly
+    b = np.roll(poly, -1, axis=0)
+    n = len(a)
+    d = b - a
+
+    def cross(u, v):
+        return u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+
+    for i in range(0, n, 256):
+        j = np.arange(i, min(i + 256, n))
+        da, db = d[j][:, None, :], d[None, :, :]
+        ap = a[None, :, :] - a[j][:, None, :]
+        den = cross(da, db)
+        t = cross(ap, db) / np.where(den == 0, np.inf, den)
+        u = cross(ap, da) / np.where(den == 0, np.inf, den)
+        hit = (t > 1e-9) & (t < 1 - 1e-9) & (u > 1e-9) & (u < 1 - 1e-9)
+        k = np.arange(n)[None, :]
+        near = (np.abs(k - j[:, None]) <= 1) | (np.abs(k - j[:, None]) >= n - 1)
+        if np.any(hit & ~near):
+            return False
+    return True
+
+
+def _sample_curve(anchors):
+    """Punkty na krzywej przez punkty kontrolne - taka, jaką zbuduje szkic."""
+    try:
+        wire = kernel.spline_loop('XY', [tuple(x) for x in anchors])
+        edge = wire.Edges()[0]
+        count = int(np.clip(len(anchors) * 6, 120, 900))
+        return np.array([[v.x, v.y] for v in (edge.positionAt(i / count) for i in range(count))])
+    except Exception:
+        return None
+
+
+def _polylines_cross(a, b):
+    """Czy dwie zamknięte łamane (N, 2) się przecinają."""
+    if a[:, 0].max() < b[:, 0].min() or b[:, 0].max() < a[:, 0].min() or a[:, 1].max() < b[:, 1].min() or b[:, 1].max() < a[:, 1].min():
+        return False
+    p, d = a, np.roll(a, -1, axis=0) - a
+    q, e = b, np.roll(b, -1, axis=0) - b
+    cr = lambda u, v: u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+    for i in range(0, len(p), 256):
+        pp, dd = p[i:i + 256][:, None, :], d[i:i + 256][:, None, :]
+        den = cr(dd, e[None])
+        w = q[None] - pp
+        t = cr(w, e[None]) / np.where(den == 0, np.inf, den)
+        u = cr(w, dd) / np.where(den == 0, np.inf, den)
+        if np.any((t > 0) & (t < 1) & (u > 0) & (u < 1)):
+            return True
+    return False
+
+
+def _curve_fits(anchors, dense, limit):
+    """Krzywa przez punkty kontrolne (taka, jaką zbuduje szkic): bez samoprzecięć i w granicy `limit` od oryginalnego konturu."""
+    pts = _sample_curve(anchors)
+    if pts is None or not _simple_polygon(pts):
+        return False
+    far = 0.0
+    for i in range(0, len(pts), 200):
+        chunk = pts[i:i + 200]
+        far = max(far, float(np.sqrt(((chunk[:, None, :] - dense[None, ::2, :]) ** 2).sum(-1).min(axis=1)).max()))
+    return far <= limit
+
+
+def anchor_loop(points, tolerance, minimum=6, maximum=700):
+    """Punkty kontrolne „jak ręcznie narysowane”: gęsto tylko tam, gdzie kształt się zakrzywia, rzadko na prostych i łagodnych łukach
+    (Douglas-Peucker na wygładzonej pętli). Gładka krzywa przez nie musi być prosta (bez samoprzecięć) i wierna konturowi;
+    jeśli nie jest, punktów robi się więcej, aż będzie (na końcu równomierne próbkowanie jak dawniej)."""
+    p = np.asarray(points, float)
+    tol = float(tolerance)
+    diag = float(np.hypot(*(p.max(axis=0) - p.min(axis=0))))
+    limit = float(np.clip(.015 * diag, .8, max(2.0, 3.5 * tol)))        # małe kształty (otwory, kropki) wierniej niż duże
+    for _ in range(8):
+        q = simplify_loop(p, tol)
+        if len(q) > maximum:
+            tol *= 1.4
+            continue
+        if len(q) >= minimum and _curve_fits(q, p, limit):
+            return q
+        tol *= .6
+    return resample_loop(p, max(2.0, float(tolerance) * 2.5), 8, 360)
+
+
 def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0, smooth=0.0):
     """Kontury obrazu: lista (N, 2) punktów (x w prawo, y w dół, w pikselach obrazu zapisanego) zamkniętych pętli.
     threshold - próg jasności 0..255 (None: Otsu); dark - kontury ciemnych linii na jasnym tle (False: odwrotnie)."""
@@ -362,22 +447,48 @@ def trace(sha, threshold=None, dark=True, tolerance=1.2, min_length=12.0, smooth
         gray = gray[:hh, :ww].reshape(hh // k, k, ww // k, k).mean(axis=(1, 3))
     thr = auto_threshold(gray, dark) if threshold is None else float(threshold)
     field = (thr - gray) if dark else (gray - thr)
-    out = []
+    out, fallbacks = [], []
     for loop in _loops(field):
         perimeter = float(np.hypot(*(np.roll(loop, -1, axis=0) - loop).T).sum())
         if perimeter < min_length:
             continue
         if smooth > 0:          # miękki kontur: wygładzenie bez kurczenia i równomierne punkty (przez nie przejdzie krzywa)
-            loop = resample_loop(soften_loop(_smooth(loop), smooth), max(2.0, float(tolerance) * 2.5) / k)
+            loop = soften_loop(_smooth(loop), smooth)
+            fine = resample_loop(loop, max(2.0, float(tolerance) * 2.5) / k)
+            loop = anchor_loop(loop, max(1.0, float(tolerance) * 1.5) / k)
+            fallbacks.append(((fine + .5) * k))
         else:
             loop = simplify_loop(_smooth(loop), max(.2, float(tolerance)))
+            fallbacks.append(None)
         if len(loop) < 3:
+            fallbacks.pop()
             continue
         # środek piksela (k > 1: blok k×k) -> współrzędne obrazu zapisanego, początek w lewym górnym rogu
         out.append((loop + .5) * k)
         if len(out) > MAX_CONTOURS:
             raise CadError(f'Za dużo konturów (> {MAX_CONTOURS}) - zwiększ „Pomijaj drobne kontury” albo próg.')
-    return out
+    return _keep_groups_simple(out, fallbacks) if smooth > 0 else out
+
+
+def _keep_groups_simple(loops, fallbacks):
+    """Uproszczone krzywe jednego konturu z jego otworami nie mogą się przecinać (cienkie szczeliny w obrazie): kontury takiej grupy wracają do
+    gęstszego próbkowania."""
+    try:
+        groups = nest_loops(loops)
+    except Exception:
+        return loops
+    curves = {}
+    for outer, holes in groups:
+        ids = [outer, *holes]
+        for i in ids:
+            if i not in curves:
+                curves[i] = _sample_curve(loops[i])
+        bad = any(curves[i] is None for i in ids) or any(_polylines_cross(curves[ids[a]], curves[ids[b]]) for a in range(len(ids)) for b in range(a + 1, len(ids)))
+        if bad:
+            for i in ids:
+                if fallbacks[i] is not None:
+                    loops[i] = fallbacks[i]
+    return loops
 
 
 def _inside(point, loop):

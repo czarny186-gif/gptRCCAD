@@ -1815,3 +1815,7 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 
 ## 0.5.127
 - Podejrzenie przyczyny nagłych zamknięć programu (Windows 0xc0000374, uszkodzenie sterty): wynik wyciągnięcia/zmiany liczony „na zapas” w wątku, gdy okno dalej używa tych samych kształtów OCCT. Awaria w `crash.log` zbiega się co do sekundy z końcem takiego zadania. Liczenie na zapas jest wyłączone (Zastosuj liczy wynik jak zwykle, może być wolniejsze przy ciężkich operacjach). Włączenie do testów: `RCCAD_SPECULATE=1`.
+
+## 0.5.128
+- Obrys konturów z obrazu (miękki, domyślny): punkty kontrolne rozmieszczane „jak przy ręcznym rysowaniu” – gęsto na zakrętach, rzadko na prostych i łagodnych łukach – zamiast równomiernego próbkowania. Krzywa przez nie jest sprawdzana (bez samoprzecięć, odchyłka od konturu ograniczona, mniejsza dla małych kształtów); grupa konturu z otworami, której krzywe by się przecięły, wraca do gęstszego próbkowania.
+- Na obrysie Stitcha (44 kontury): 2 razy mniej punktów, wyciągnięcie ok. 5 razy szybsze (19 s → 3,4 s w piaskownicy), kształt wierny.
