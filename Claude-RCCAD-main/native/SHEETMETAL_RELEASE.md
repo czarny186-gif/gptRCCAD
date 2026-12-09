@@ -1819,3 +1819,6 @@ Pobierz `RCCAD-Desktop-Windows-x64.zip`, rozpakuj w całości i uruchom `RCCAD D
 ## 0.5.128
 - Obrys konturów z obrazu (miękki, domyślny): punkty kontrolne rozmieszczane „jak przy ręcznym rysowaniu” – gęsto na zakrętach, rzadko na prostych i łagodnych łukach – zamiast równomiernego próbkowania. Krzywa przez nie jest sprawdzana (bez samoprzecięć, odchyłka od konturu ograniczona, mniejsza dla małych kształtów); grupa konturu z otworami, której krzywe by się przecięły, wraca do gęstszego próbkowania.
 - Na obrysie Stitcha (44 kontury): 2 razy mniej punktów, wyciągnięcie ok. 5 razy szybsze (19 s → 3,4 s w piaskownicy), kształt wierny.
+
+## 0.5.129
+- Poprawka 0.5.128: sprawdzanie krzywych obrysu obrazu próbkowało je wolną metodą (długość łuku), przez co sam obrys trwał ok. 100 s zamiast ok. 3 s. Teraz próbkowanie po parametrze krzywej – czas obrysu jak przed zmianą.

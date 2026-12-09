@@ -382,7 +382,14 @@ def _sample_curve(anchors):
         wire = kernel.spline_loop('XY', [tuple(x) for x in anchors])
         edge = wire.Edges()[0]
         count = int(np.clip(len(anchors) * 6, 120, 900))
-        return np.array([[v.x, v.y] for v in (edge.positionAt(i / count) for i in range(count))])
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        curve = BRepAdaptor_Curve(edge.wrapped)
+        u0, u1 = curve.FirstParameter(), curve.LastParameter()
+        out = []
+        for i in range(count):
+            v = curve.Value(u0 + (u1 - u0) * i / count)
+            out.append((v.X(), v.Y()))
+        return np.array(out)
     except Exception:
         return None
 
